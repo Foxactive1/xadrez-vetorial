@@ -682,6 +682,15 @@
               <span id="online-status" class="text-xs font-mono text-slate-600 dark:text-slate-300">Status: Desconectado</span>
               <button id="btn-copy-room" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-200 dark:bg-slate-800 shrink-0">Copiar</button>
             </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="btn-online-resign" type="button" class="py-2 rounded-xl text-xs font-bold bg-rose-500/20 text-rose-600 dark:text-rose-400">Desistir</button>
+              <button id="btn-online-draw" type="button" class="py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Oferecer empate</button>
+              <button id="btn-online-accept-draw" type="button" class="hidden py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white">Aceitar empate</button>
+              <button id="btn-online-decline-draw" type="button" class="hidden py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Recusar empate</button>
+              <button id="btn-online-rematch" type="button" class="hidden py-2 rounded-xl text-xs font-bold bg-blue-600 text-white">Revanche</button>
+              <button id="btn-online-leave" type="button" class="py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Sair da sala</button>
+            </div>
+            <p id="online-draw-status" class="text-xs text-slate-500 dark:text-slate-400"></p>
           </div>
 
           <!-- Painel Campeonato -->
@@ -750,7 +759,10 @@
         <div id="side-history" class="hidden space-y-3">
           <div class="flex items-center justify-between">
             <span class="text-sm font-bold">Histórico de Lances (SAN)</span>
-            <button id="btn-copy-pgn" type="button" class="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline">Copiar PGN</button>
+            <span class="flex gap-2">
+              <button id="btn-analyze" type="button" class="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline">Analisar partida</button>
+              <button id="btn-copy-pgn" type="button" class="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline">Copiar PGN</button>
+            </span>
           </div>
           <div id="san-list" class="grid grid-cols-2 gap-1 max-h-64 overflow-y-auto custom-scroll p-2 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 font-mono text-xs">
             <span class="col-span-2 text-center text-slate-400 py-6">Nenhum lance realizado ainda.</span>
@@ -816,27 +828,27 @@
 
   <!-- Camada de anotações manuais, pré-lance e bootstrap -->
   <script type="module">
-    import { initChessApp } from './controller.js';
+    import { initChessApp } from './core/controller.js';
 
     const app = initChessApp();
     app.renderAll();
 
     const arrowBtn = document.getElementById('arrow-tool');
     const clearBtn = document.getElementById('clear-marks');
-    const cancelPreBtn = document.getElementById('cancel-premove');
     const annLayer = document.getElementById('annotation-layer');
     const stage = document.getElementById('board-stage');
     let drawMode = false;
     let marks = [];
     let pendingMark = null;
     let dragStart = null;
-    let premove = null;
 
     const drawMarks = () => {
       if (!annLayer) return;
       annLayer.innerHTML = marks.map(m => {
-        const x1 = m.from.c * 100 + 50, y1 = m.from.r * 100 + 50;
-        const x2 = m.to.c * 100 + 50, y2 = m.to.r * 100 + 50;
+        const f = app.state.flipped ? { r: 7 - m.from.r, c: 7 - m.from.c } : m.from;
+        const t = app.state.flipped ? { r: 7 - m.to.r, c: 7 - m.to.c } : m.to;
+        const x1 = f.c * 100 + 50, y1 = f.r * 100 + 50;
+        const x2 = t.c * 100 + 50, y2 = t.r * 100 + 50;
         return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="rgba(56,189,248,0.85)" stroke-width="12" stroke-linecap="round"/>`;
       }).join('');
     };
@@ -862,10 +874,6 @@
       marks = [];
       pendingMark = null;
       drawMarks();
-    });
-
-    cancelPreBtn?.addEventListener('click', () => {
-      premove = null;
     });
 
     stage?.addEventListener('contextmenu', (e) => e.preventDefault());

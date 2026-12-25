@@ -29,8 +29,8 @@ CORS_ORIGINS = [o.strip() for o in _cors_env.split(",") if o.strip()] or None
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 FILES = "abcdefgh"
 START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
-ALLOWED_ASSET_FILES = {"manifest.webmanifest", "service-worker.js", "Xadrez_Vetorial_9.1.html"}
-ALLOWED_ASSET_DIRS = ("assets/", "css/", "js/")
+ALLOWED_ASSET_FILES = {"manifest.webmanifest", "service-worker.js", "index.html"}
+ALLOWED_ASSET_DIRS = ("assets/", "css/", "js/", "core/")
 
 app = Flask(__name__, static_folder=None)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", secrets.token_hex(32))
@@ -404,8 +404,14 @@ class ChessPosition:
             if chk:
                 return {"state": "mate", "winner": "b" if self.turn == "w" else "w"}
             return {"state": "stale"}
-        if self.halfmove >= 150:
-            return {"state": "draw", "reason": "75-move"}
+        if self.halfmove >= 100:
+            return {"state": "draw", "reason": "50-move"}
+        pieces = [(p, (r + c) % 2) for r, row in enumerate(self.board) for c, p in enumerate(row) if p and p[1] != "K"]
+        if not pieces or (len(pieces) == 1 and pieces[0][0][1] in "BN") or (
+            len(pieces) == 2 and all(x[0][1] == "B" for x in pieces)
+            and pieces[0][0][0] != pieces[1][0][0] and pieces[0][1] == pieces[1][1]
+        ):
+            return {"state": "draw", "reason": "insufficient-material"}
         return {"state": "check" if chk else "playing"}
 
 
@@ -535,7 +541,8 @@ def state_for(room: Room, color: str) -> dict[str, Any]:
             "w": public_player(room.players.get("w")),
             "b": public_player(room.players.get("b")),
         },
-        "history": [{"uci": h["uci"], "san": h["san"]} for h in room.history],
+        "history": [{"uci": h["uci"], "san": h["san"], "fen": h.get("fen"), "prevFen": h.get("prevFen")} for h in room.history],
+        "initialFen": room.history[0].get("prevFen") if room.history else room.position.to_fen(),
         "lastMove": last["uci"] if last else None,
         "lastSan": last["san"] if last else None,
         "result": room.result,
@@ -660,7 +667,7 @@ def start_background_tasks() -> None:
 
 @app.get("/")
 def index():
-    return send_from_directory(BASE_DIR, "Xadrez_Vetorial_9.1.html")
+    return send_from_directory(BASE_DIR, "index.html")
 
 
 @app.get("/health")
@@ -706,8 +713,7 @@ def on_disconnect():
                 p = room.players[color]
                 p.update({"connected": False, "sid": None, "disconnected_at": time.time()})
                 room.last_activity = time.time()
-                payloads = collect_room_payloads(room)
-                break
+                payloads.extend(collect_room_payloads(room))
     emit_payloads(payloads)
     with _rate_lock:
         _rate.pop(sid, None)
@@ -831,6 +837,15 @@ def play_move(data: Any = None):
         now = time.time()
         if room.clocks and room.turn_started_at:
             elapsed = now - room.turn_started_at
+            if room.clocks[color] - elapsed <= 0:
+                room.clocks[color] = 0.0
+                opp = "b" if color == "w" else "w"
+                room.result = {"status": "won", "winner": opp, "reason": "timeout"}
+                room.turn_started_at = None
+                room.last_activity = now
+                payloads = collect_room_payloads(room)
+                emit_payloads(payloads)
+                return error("Tempo esgotado.", "TIMEOUT")
             room.clocks[color] = max(0.0, room.clocks[color] - elapsed)
             if room.time_control and room.time_control.get("increment"):
                 room.clocks[color] += room.time_control["increment"]
@@ -975,6 +990,7 @@ def request_rematch(data: Any = None):
         room.rematch.setdefault("started_at", time.time())
         both = bool(room.rematch.get("w")) and bool(room.rematch.get("b"))
         if both:
+            room.players["w"], room.players["b"] = room.players["b"], room.players["w"]
             room.position = ChessPosition()
             room.history = []
             room.result = None
@@ -1006,8 +1022,15 @@ def leave_game(data: Any = None):
             return {"ok": True}
         color = find_color_by_sid(room, request.sid)
         if color:
+            opp = "b" if color == "w" else "w"
+            if not room.result and room.players.get(opp):
+                room.result = {"status": "won", "winner": opp, "reason": "resign"}
+                room.turn_started_at = None
             p = room.players[color]
-            p.update({"connected": False, "sid": None, "disconnected_at": time.time()})
+            if not room.players.get(opp):
+                room.players[color] = None
+            else:
+                p.update({"connected": False, "sid": None, "disconnected_at": time.time()})
             room.last_activity = time.time()
             try:
                 leave_room(code)
@@ -1022,4 +1045,4 @@ if __name__ == "__main__":
     debug = os.environ.get("FLASK_DEBUG", "0") == "1"
     port = int(os.environ.get("PORT", "5000"))
     start_background_tasks()
-    socketio.run(app, host="0.0.0.0", port=port, debug=debug, allow_unsafe_werkzeug=debug)
+    socketio.run(app, host="0.0.0.0", port=port, debug=debug, allow_unsafe_werkzeug=True)

@@ -129,7 +129,7 @@ export class ChessEngine {
           const nr = r + dr, nc = c + dc;
           if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
             const tg = this.board[nr][nc];
-            if (!tg || (tg[0] === opp && tg[1] !== 'K')) moves.push({ from: { r, c }, to: { r: nr, c }, piece: p, cap: tg || null });
+            if (!tg || (tg[0] === opp && tg[1] !== 'K')) moves.push({ from: { r, c }, to: { r: nr, c: nc }, piece: p, cap: tg || null });
           }
         }
       } else if (t === 'B' || t === 'R' || t === 'Q') {
@@ -140,9 +140,9 @@ export class ChessEngine {
           let nr = r + dr, nc = c + dc;
           while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
             const tg = this.board[nr][nc];
-            if (!tg) moves.push({ from: { r, c }, to: { r: nr, c }, piece: p });
+            if (!tg) moves.push({ from: { r, c }, to: { r: nr, c: nc }, piece: p });
             else {
-              if (tg[0] === opp && tg[1] !== 'K') moves.push({ from: { r, c }, to: { r: nr, c }, piece: p, cap: tg });
+              if (tg[0] === opp && tg[1] !== 'K') moves.push({ from: { r, c }, to: { r: nr, c: nc }, piece: p, cap: tg });
               break;
             }
             nr += dr; nc += dc;
@@ -153,7 +153,7 @@ export class ChessEngine {
           const nr = r + dr, nc = c + dc;
           if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
             const tg = this.board[nr][nc];
-            if (!tg || (tg[0] === opp && tg[1] !== 'K')) moves.push({ from: { r, c }, to: { r: nr, c }, piece: p, cap: tg || null });
+            if (!tg || (tg[0] === opp && tg[1] !== 'K')) moves.push({ from: { r, c }, to: { r: nr, c: nc }, piece: p, cap: tg || null });
           }
         }
         const home = col === 'w' ? 7 : 0;
@@ -252,7 +252,7 @@ export class ChessEngine {
   moveUci(uci) {
     if (!uci || uci.length < 4) return null;
     const f = this.algToRC(uci.slice(0, 2)), t = this.algToRC(uci.slice(2, 4)), pr = uci[4] ? uci[4].toUpperCase() : null;
-    const m = this.legalMoves().find(x => x.from.r === f.r && x.from.c === f.c && x.to.r === t.r && x.to.c === t.c && (pr ? x.promo === pr : !x.promo));
+    const m = this.legalMoves().find(x => x.from.r === f.r && x.from.c === f.c && ((x.to.r === t.r && x.to.c === t.c) || (x.castle && x.to.r === t.r && x.rookFile === t.c)) && (pr ? x.promo === pr : !x.promo));
     return m ? this.move(m) : null;
   }
 
@@ -266,12 +266,57 @@ export class ChessEngine {
     return last;
   }
 
+  insufficientMaterial() {
+    const pieces = [];
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      const p = this.board[r][c];
+      if (p && p[1] !== 'K') pieces.push({ p, sq: (r + c) % 2 });
+    }
+    if (!pieces.length) return true;
+    if (pieces.length === 1 && 'BN'.includes(pieces[0].p[1])) return true;
+    if (pieces.length === 2 && pieces.every(x => x.p[1] === 'B') && pieces[0].p[0] !== pieces[1].p[0] && pieces[0].sq === pieces[1].sq) return true;
+    return false;
+  }
+
   status() {
     const lm = this.legalMoves(this.turn), chk = this.inCheck(this.turn);
     if (!lm.length) return chk ? { state: 'mate', winner: this.turn === 'w' ? 'b' : 'w' } : { state: 'stale' };
-    if (this.halfmove >= 150) return { state: 'draw', reason: '75-move' };
+    if (this.insufficientMaterial()) return { state: 'draw', reason: 'insufficient-material' };
+    if (this.halfmove >= 100) return { state: 'draw', reason: '50-move' };
+    const key = (fen) => fen.split(' ').slice(0, 4).join(' ');
+    const cur = key(this.toFen());
+    if (this.snapshots.filter(f => key(f) === cur).length >= 3) return { state: 'draw', reason: 'threefold-repetition' };
     return { state: chk ? 'check' : 'playing' };
   }
+}
+
+export function validateFen(fen) {
+  if (!fen || typeof fen !== 'string') return { ok: false, error: 'FEN vazio.' };
+  const p = fen.trim().split(/\s+/);
+  const rows = (p[0] || '').split('/');
+  if (rows.length !== 8) return { ok: false, error: 'FEN precisa de 8 fileiras.' };
+  let wk = 0, bk = 0;
+  for (let r = 0; r < 8; r++) {
+    let sum = 0;
+    for (const ch of rows[r]) {
+      if (ch >= '1' && ch <= '8') sum += Number(ch);
+      else if ('pnbrqkPNBRQK'.includes(ch)) {
+        sum++;
+        if (ch === 'K') wk++;
+        if (ch === 'k') bk++;
+        if ((ch === 'P' || ch === 'p') && (r === 0 || r === 7)) return { ok: false, error: 'Peão não pode estar na 1ª/8ª fileira.' };
+      } else return { ok: false, error: `Caractere inválido no FEN: ${ch}` };
+    }
+    if (sum !== 8) return { ok: false, error: `Fileira ${8 - r} não soma 8 casas.` };
+  }
+  if (wk !== 1 || bk !== 1) return { ok: false, error: 'FEN precisa de exatamente um rei de cada cor.' };
+  if (p[1] && !['w', 'b'].includes(p[1])) return { ok: false, error: 'Vez inválida no FEN (w ou b).' };
+  if (p[2] && p[2] !== '-' && !/^[KQkqA-Ha-h]+$/.test(p[2])) return { ok: false, error: 'Direitos de roque inválidos no FEN.' };
+  if (p[3] && p[3] !== '-' && !/^[a-h][36]$/.test(p[3])) return { ok: false, error: 'Casa en passant inválida no FEN.' };
+  const eng = new ChessEngine(fen);
+  const opp = eng.turn === 'w' ? 'b' : 'w';
+  if (eng.inCheck(opp)) return { ok: false, error: 'Posição ilegal: rei de quem não joga está em xeque.' };
+  return { ok: true };
 }
 
 const PST_P = [[0,0,0,0,0,0,0,0],[50,50,50,50,50,50,50,50],[10,10,20,30,30,20,10,10],[5,5,10,25,25,10,5,5],[0,0,0,20,20,0,0,0],[5,-5,-10,0,0,-10,-5,5],[5,10,10,-20,-20,10,10,5],[0,0,0,0,0,0,0,0]];
@@ -404,6 +449,33 @@ export function bestAIMove(eng, depth, opts = {}) {
   return best;
 }
 
+// Busca exata de mate em N (puzzles): retorna o lance ou null.
+export function findMateMove(eng, mateIn) {
+  const memo = new Map();
+  const ordered = (e) => e.legalMoves().sort((a, b) => {
+    const score = (m) => { const c = e.clone(); c.applyRaw(m); return (c.inCheck(c.turn) ? 2 : 0) + (m.cap ? 1 : 0); };
+    return score(b) - score(a);
+  });
+  const search = (e, n) => {
+    if (n <= 0) return null;
+    const key = e.toFen().split(' ').slice(0, 4).join(' ') + '|' + n;
+    if (memo.has(key)) return memo.get(key);
+    let found = null;
+    for (const m of ordered(e)) {
+      const c = e.clone(); c.applyRaw(m);
+      const replies = c.legalMoves();
+      if (!replies.length && c.inCheck(c.turn)) { found = m; break; }
+      if (n > 1 && replies.length && replies.every(r => {
+        const d = c.clone(); d.applyRaw(r);
+        return search(d, n - 1) !== null;
+      })) { found = m; break; }
+    }
+    memo.set(key, found);
+    return found;
+  };
+  return search(eng, mateIn);
+}
+
 export function random960() {
   const row = Array(8).fill(''); const pick = a => a[Math.floor(Math.random() * a.length)];
   const free = () => row.map((v, i) => v ? null : i).filter(v => v !== null);
@@ -443,17 +515,17 @@ export const OPENINGS = [
 
 export const PUZZLES = {
   m1: [
-    { title: 'Mate em 1 · Dama · Estudo 1', fen: '4k3/8/4K3/3Q4/8/8/8/8 w - - 0 1', mate: 1, slider: 'Q' },
-    { title: 'Mate em 1 · Torre · Estudo 1', fen: '2k5/8/2K4R/8/8/8/8/8 w - - 0 1', mate: 1, slider: 'R' }
+    { title: 'Mate em 1 · Dama · Estudo 1', fen: '4k3/8/4K3/3Q4/8/8/8/8 w - - 0 1', mate: 1, slider: 'Q', solution: ["d5a8"] },
+    { title: 'Mate em 1 · Torre · Estudo 1', fen: '2k5/8/2K4R/8/8/8/8/8 w - - 0 1', mate: 1, slider: 'R', solution: ["h6h8"] }
   ],
   m2: [
-    { title: 'Mate em 2 · Dama · Estudo 1', fen: '8/8/3Q4/8/5K2/8/8/7k w - - 0 1', mate: 2, slider: 'Q' },
-    { title: 'Mate em 2 · Torre · Estudo 1', fen: 'R7/8/8/8/8/K7/8/1k6 w - - 0 1', mate: 2, slider: 'R' }
+    { title: 'Mate em 2 · Dama · Estudo 1', fen: '8/8/3Q4/8/5K2/8/8/7k w - - 0 1', mate: 2, slider: 'Q', solution: ["f4g3", "h1g1", "d6d1"] },
+    { title: 'Mate em 2 · Torre · Estudo 1', fen: 'R7/8/8/8/8/K7/8/1k6 w - - 0 1', mate: 2, slider: 'R', solution: ["a8c8", "b1a1", "c8c1"] }
   ],
   m3: [
-    { title: 'Mate em 3 · Dama · Estudo 1', fen: '8/8/8/6Q1/8/8/1k1K4/8 w - - 0 1', mate: 3, slider: 'Q' },
-    { title: 'Mate em 3 · Torre · Estudo 1', fen: '3k4/8/8/3K4/8/8/7R/8 w - - 0 1', mate: 3, slider: 'R' }
+    { title: 'Mate em 3 · Dama · Estudo 1', fen: '8/8/8/6Q1/8/8/1k1K4/8 w - - 0 1', mate: 3, slider: 'Q', solution: ["g5b5", "b2a3", "d2c3", "a3a2", "b5b2"] },
+    { title: 'Mate em 3 · Torre · Estudo 1', fen: '3k4/8/8/3K4/8/8/7R/8 w - - 0 1', mate: 3, slider: 'R', solution: ["d5d6", "d8e8", "h2f2", "e8d8", "f2f8"] }
   ],
-  m4: [{ title: 'Torre · Mate em 4 · 1', fen: '7k/3R4/8/8/5K2/8/8/8 w - - 0 1', mate: 4, slider: 'R' }],
-  m5: [{ title: 'Torre · Mate em 5 · 1', fen: '8/8/8/8/5K2/8/4R3/1k6 w - - 0 1', mate: 5, slider: 'R' }]
+  m4: [{ title: 'Torre · Mate em 4 · 1', fen: '7k/3R4/8/8/5K2/8/8/8 w - - 0 1', mate: 4, slider: 'R', solution: ["f4g5", "h8g8", "g5f6", "g8h8", "f6g6", "h8g8", "d7d8"] }],
+  m5: [{ title: 'Torre · Mate em 5 · 1', fen: '8/8/8/8/5K2/8/4R3/1k6 w - - 0 1', mate: 5, slider: 'R', solution: ["f4e4", "b1c1", "e4d3", "c1d1", "e2e8", "d1c1", "e8b8", "c1d1", "b8b1"] }]
 };
