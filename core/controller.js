@@ -1,4 +1,4 @@
-import { ChessEngine, START_FEN, evalEng, bestAIMove, OPENINGS, PUZZLES, random960 } from './chess-core.js';
+import { ChessEngine, START_FEN, evalEng, bestAIMove, OPENINGS, PUZZLES, random960, validateFen } from './chess-core.js';
 import { createAudioSynth, getPieceSVG, createBoardRenderer } from './board-ui.js';
 
 const safeStorage = {
@@ -70,6 +70,11 @@ export function initChessApp() {
     avaPaused: false,
     recorded: false,
     pendingPromo: null,
+    premove: null,
+    premoveSel: null,
+    suppressClickUntil: 0,
+    puzzle: { active: false, side: 'w', mateIn: 1, movesLeft: 1, solved: false },
+    tournament: { rounds: [], round: 0 },
     openingIdx: 0,
     openingFilter: '',
     openingTimer: null,
@@ -81,6 +86,7 @@ export function initChessApp() {
       roomCode: '',
       token: '',
       color: null,
+      drawOffer: null,
       lastServerClocks: null,
       lastServerTime: 0,
       result: null
@@ -226,7 +232,12 @@ export function initChessApp() {
       const num = Math.floor(i / 2) + 1;
       lines.push(`${num}. ${hist[i].san}${hist[i + 1] ? ' ' + hist[i + 1].san : ''}`);
     }
-    return `[Event "Xadrez Vetorial 9.1"]\n[FEN "${state.engine.snapshots[0]}"]\n\n${lines.join(' ')}`.trim();
+    const st = state.engine.status();
+    const result = state.flagWinner ? (state.flagWinner === 'w' ? '1-0' : '0-1')
+      : st.state === 'mate' ? (st.winner === 'w' ? '1-0' : '0-1')
+      : ['stale', 'draw'].includes(st.state) ? '1/2-1/2' : '*';
+    const setup = state.engine.snapshots[0] !== START_FEN ? `\n[SetUp "1"]\n[FEN "${state.engine.snapshots[0]}"]` : '';
+    return `[Event "Xadrez Vetorial 9.1"]\n[Result "${result}"]${setup}\n\n${lines.join(' ')} ${result}`.trim();
   }
 
   // Fullscreen seguro
@@ -294,7 +305,64 @@ export function initChessApp() {
     }
 
     renderAll(cand);
+    if (state.puzzle.active && prevTurn === state.puzzle.side) { afterPuzzleMove(); return; }
     scheduleAIMoveIfNeeded();
+    tryPremove();
+  }
+
+  function afterPuzzleMove() {
+    const fb = document.getElementById('puz-feedback');
+    const st = state.engine.status();
+    if (st.state === 'mate') {
+      state.puzzle.solved = true;
+      if (fb) fb.textContent = '✅ Xeque-mate! Puzzle resolvido.';
+      audio.play('mate');
+      return;
+    }
+    state.puzzle.movesLeft -= 1;
+    if (state.puzzle.movesLeft <= 0) {
+      if (fb) fb.textContent = '❌ Não foi mate no prazo. Reinicie e tente outra linha.';
+      return;
+    }
+    if (fb) fb.textContent = 'Bom lance! O adversário responde…';
+    state.aiBusy = true;
+    state.aiTimer = setTimeout(() => {
+      const sol = state.puzzle.solution || [];
+      const played = state.engine.history.map(h => state.engine.moveToUci(h.move));
+      const onLine = played.every((u, i) => sol[i] === u);
+      const replyUci = onLine ? sol[played.length] : null;
+      const reply = replyUci
+        ? state.engine.legalMoves().find(m => state.engine.moveToUci(m) === replyUci)
+        : bestAIMove(state.engine, 4, { timeBudgetMs: 600 });
+      state.aiBusy = false;
+      if (reply) {
+        state.engine.move(reply);
+        state.viewPly = state.engine.history.length;
+        state.lastMove = reply;
+        audio.play(reply.cap ? 'capture' : 'move');
+        renderAll(reply);
+      }
+      const st2 = state.engine.status();
+      if (fb && !state.puzzle.solved) fb.textContent = st2.state === 'mate'
+        ? '❌ Você levou mate. Reinicie o puzzle.'
+        : `Sua vez: mate em ${state.puzzle.movesLeft}.`;
+    }, 450);
+  }
+
+  function tryPremove() {
+    if (!state.premove) return;
+    const isMyTurn = state.gameMode === 'online'
+      ? state.online.color === state.engine.turn
+      : state.gameMode === 'hva' && state.engine.turn === getHumanColor();
+    if (!isMyTurn || state.aiBusy) return;
+    const { from, to } = state.premove;
+    state.premove = null;
+    const cand = state.engine.legalMoves().find(m =>
+      m.from.r === from.r && m.from.c === from.c &&
+      ((m.to.r === to.r && m.to.c === to.c) || (m.castle && m.rookFile === to.c && m.to.r === to.r)) &&
+      (!m.promo || m.promo === 'Q'));
+    if (cand) { toast('Pré-lance executado.'); commitMove(cand); }
+    else toast('Pré-lance não era mais legal e foi descartado.');
   }
 
   function openPromotionModal(movesForTarget, onPick) {
@@ -323,6 +391,7 @@ export function initChessApp() {
   }
 
   function handleSquareClick(r, c) {
+    if (Date.now() < state.suppressClickUntil) return;
     if (state.gameMode === 'free') {
       const tool = state.freeTool;
       if (tool === 'erase') {
@@ -330,6 +399,23 @@ export function initChessApp() {
         state.engine.snapshots = [state.engine.toFen()];
         state.engine.history = [];
         state.viewPly = 0;
+        renderAll();
+        return;
+      }
+      if (tool === 'move') {
+        const piece = state.engine.board[r][c];
+        if (state.selected && (state.selected.r !== r || state.selected.c !== c)) {
+          state.engine.board[r][c] = state.engine.board[state.selected.r][state.selected.c];
+          state.engine.board[state.selected.r][state.selected.c] = null;
+          state.selected = null; state.legalSel = [];
+          state.engine.snapshots = [state.engine.toFen()];
+          state.engine.history = [];
+          state.viewPly = 0;
+          renderAll();
+          return;
+        }
+        state.selected = piece ? { r, c } : null;
+        state.legalSel = [];
         renderAll();
         return;
       }
@@ -343,12 +429,27 @@ export function initChessApp() {
       }
     }
 
-    if (state.viewPly !== state.engine.history.length || state.aiBusy || state.paused || state.gameMode === 'ava') return;
+    if (state.viewPly !== state.engine.history.length || state.paused || state.gameMode === 'ava') return;
     if (state.flagWinner || state.engine.status().state === 'mate') return;
+    if (state.puzzle.active && !state.puzzle.solved && state.engine.turn !== state.puzzle.side) return;
 
-    if (state.gameMode === 'online' && state.online.color && state.engine.turn !== state.online.color) {
+    const myColor = state.gameMode === 'online' ? state.online.color
+      : state.gameMode === 'hva' ? getHumanColor() : null;
+    if (myColor && state.engine.turn !== myColor) {
+      const piece = state.engine.board[r][c];
+      if (state.premoveSel && (state.premoveSel.r !== r || state.premoveSel.c !== c)) {
+        state.premove = { from: state.premoveSel, to: { r, c } };
+        state.premoveSel = null;
+        toast('Pré-lance preparado. Clique em "Cancelar pré-lance" para desfazer.');
+      } else if (piece && piece[0] === myColor) {
+        state.premoveSel = { r, c };
+        toast('Pré-lance: agora toque na casa de destino.');
+      } else {
+        state.premoveSel = null;
+      }
       return;
     }
+    if (state.aiBusy) return;
 
     const p = state.engine.board[r][c];
     const matches = state.legalSel.filter(m => m.to.r === r && (m.to.c === c || (m.castle && m.rookFile === c)));
@@ -438,6 +539,9 @@ export function initChessApp() {
         banner.textContent = `Xeque-mate! Vitória das ${st.winner === 'w' ? 'Brancas' : 'Pretas'}`;
       } else if (st.state === 'stale') {
         banner.textContent = 'Empate por afogamento.';
+      } else if (st.state === 'draw') {
+        const reasons = { 'insufficient-material': 'material insuficiente', '50-move': 'regra dos 50 lances', 'threefold-repetition': 'tripla repetição' };
+        banner.textContent = `Empate (${reasons[st.reason] || st.reason || 'acordo'}).`;
       } else if (st.state === 'check') {
         banner.textContent = `Xeque! Vez das ${state.engine.turn === 'w' ? 'Brancas' : 'Pretas'}`;
       } else {
@@ -458,7 +562,11 @@ export function initChessApp() {
     const t = state.engine.turn;
     state.clocks[t] = Math.max(0, state.clocks[t] - 0.25);
     if (state.clocks[t] <= 0) {
-      state.flagWinner = t === 'w' ? 'b' : 'w';
+      const opp = t === 'w' ? 'b' : 'w';
+      const probe = state.engine.clone();
+      probe.board = probe.board.map(row => row.map(p => (p && p[0] === t ? null : p)));
+      state.flagWinner = probe.insufficientMaterial() ? null : opp;
+      if (!state.flagWinner) { state.paused = true; toast('Tempo esgotado, mas o adversário não tem material para mate: empate.'); }
       clearAITimer();
       audio.play('mate');
       renderAll();
@@ -515,6 +623,10 @@ export function initChessApp() {
     state.lastMove = null;
     state.hintSq = null;
     state.online.result = null;
+    state.premove = null;
+    state.premoveSel = null;
+    state.puzzle.active = false;
+    state.puzzle.solved = false;
     resetClocks();
     renderAll();
   }
@@ -559,6 +671,9 @@ export function initChessApp() {
     if (tierEl) tierEl.textContent = state.botId === 'custom' ? `Nível ${eloToLevel(state.customElo)}` : p.tier;
     if (quoteEl) quoteEl.textContent = p.quote;
     if (badgeEl) badgeEl.textContent = `Elo ${state.customElo}`;
+    const avatarEl = document.getElementById('bot-preview-avatar');
+    const cardAvatar = document.querySelector(`.bot-card[data-bot="${state.botId}"] svg`);
+    if (avatarEl && cardAvatar) avatarEl.innerHTML = cardAvatar.outerHTML;
   }
 
   document.querySelectorAll('.bot-card').forEach(card => {
@@ -570,6 +685,11 @@ export function initChessApp() {
         c.classList.toggle('bg-emerald-500/10', active);
         c.classList.toggle('border-transparent', !active);
       });
+      const prof = BOT_PROFILES[state.botId];
+      const lvl = document.getElementById('ai-level');
+      const sty = document.getElementById('ai-style');
+      if (lvl && state.botId !== 'custom') lvl.value = String(prof.level);
+      if (sty) sty.value = prof.style;
       syncBotPreview();
     });
   });
@@ -643,7 +763,9 @@ export function initChessApp() {
 
   document.getElementById('btn-load-fen')?.addEventListener('click', () => {
     const fen = document.getElementById('input-fen')?.value?.trim();
-    if (!fen) return;
+    if (!fen) { toast('Cole um FEN primeiro.'); return; }
+    const check = validateFen(fen);
+    if (!check.ok) { toast(check.error); return; }
     startNewLocalGame(fen);
     toast('FEN carregado.');
   });
@@ -674,6 +796,11 @@ export function initChessApp() {
     socket.on('connect', () => {
       state.online.connected = true;
       setOnlineStatus(state.online.roomCode ? `Conectado (${state.online.roomCode})` : 'Conectado');
+      if (state.online.roomCode && state.online.token) {
+        socket.emit('join_game', { room_code: state.online.roomCode, token: state.online.token }, (res) => {
+          if (res && res.ok === false) toast(res.error || 'Não foi possível reconectar à sala.');
+        });
+      }
     });
     socket.on('disconnect', () => {
       state.online.connected = false;
@@ -684,12 +811,15 @@ export function initChessApp() {
       state.online.roomCode = payload.roomCode || state.online.roomCode;
       state.online.color = payload.yourColor || state.online.color;
       state.online.result = payload.result || null;
+      state.online.drawOffer = payload.drawOffer || null;
       state.online.lastServerClocks = payload.clocks || null;
       state.online.lastServerTime = payload.serverTime || (Date.now() / 1000);
 
       const prevHist = state.engine.history;
       state.engine = new ChessEngine(payload.fen || START_FEN);
-      state.engine.history = (payload.history || []).map(h => ({ san: h.san, uci: h.uci, fen: payload.fen }));
+      state.engine.history = (payload.history || []).map(h => ({ san: h.san, uci: h.uci, fen: h.fen || payload.fen, prevFen: h.prevFen }));
+      state.engine.snapshots = [payload.initialFen || START_FEN,
+        ...state.engine.history.map(h => h.fen || payload.fen)];
       state.viewPly = state.engine.history.length;
       if (payload.lastMove && payload.lastMove.length >= 4) {
         const f = state.engine.algToRC(payload.lastMove.slice(0, 2));
@@ -699,10 +829,65 @@ export function initChessApp() {
       state.flipped = state.online.color === 'b';
       if (prevHist.length !== state.engine.history.length) audio.play('move');
       setOnlineStatus(`Sala ${state.online.roomCode} • Você: ${state.online.color === 'w' ? 'Brancas' : 'Pretas'}`);
+      syncOnlineButtons();
       renderAll();
+      tryPremove();
     });
     return socket;
   }
+
+  function persistOnlineSession() {
+    try {
+      sessionStorage.setItem('xv-online', JSON.stringify({
+        roomCode: state.online.roomCode, token: state.online.token, color: state.online.color
+      }));
+    } catch {}
+  }
+
+  function syncOnlineButtons() {
+    const o = state.online;
+    const incomingDraw = o.drawOffer && o.color && o.drawOffer !== o.color && !o.result;
+    const show = (id, visible) => document.getElementById(id)?.classList.toggle('hidden', !visible);
+    show('btn-online-accept-draw', Boolean(incomingDraw));
+    show('btn-online-decline-draw', Boolean(incomingDraw));
+    show('btn-online-rematch', Boolean(o.result));
+    show('btn-online-resign', !o.result);
+    show('btn-online-draw', !o.result && !incomingDraw);
+    const drawStatus = document.getElementById('online-draw-status');
+    if (drawStatus) {
+      drawStatus.textContent = incomingDraw ? 'O adversário ofereceu empate.'
+        : o.drawOffer && o.drawOffer === o.color ? 'Oferta de empate enviada; aguardando resposta.'
+        : o.result ? 'Partida encerrada. Revanche troca as cores se os dois aceitarem.' : '';
+    }
+  }
+
+  function onlineEmit(event) {
+    const o = state.online;
+    if (!o.socket || !o.roomCode) { toast('Conecte-se a uma sala online primeiro.'); return; }
+    o.socket.emit(event, { room_code: o.roomCode }, (res) => {
+      if (res && res.ok === false) toast(res.error || 'Ação rejeitada pelo servidor.');
+      else if (event === 'request_rematch' && res?.waiting) toast('Revanche pedida; aguardando o adversário aceitar.');
+    });
+  }
+
+  document.getElementById('btn-online-resign')?.addEventListener('click', () => onlineEmit('resign'));
+  document.getElementById('btn-online-draw')?.addEventListener('click', () => onlineEmit('offer_draw'));
+  document.getElementById('btn-online-accept-draw')?.addEventListener('click', () => onlineEmit('accept_draw'));
+  document.getElementById('btn-online-decline-draw')?.addEventListener('click', () => onlineEmit('decline_draw'));
+  document.getElementById('btn-online-rematch')?.addEventListener('click', () => onlineEmit('request_rematch'));
+  document.getElementById('btn-online-leave')?.addEventListener('click', () => {
+    onlineEmit('leave_game');
+    state.online.roomCode = '';
+    state.online.token = '';
+    state.online.color = null;
+    state.online.result = null;
+    state.online.drawOffer = null;
+    try { sessionStorage.removeItem('xv-online'); } catch {}
+    const inp = document.getElementById('input-room');
+    if (inp) inp.value = '';
+    setOnlineStatus('Desconectado');
+    syncOnlineButtons();
+  });
 
   document.getElementById('btn-create-room')?.addEventListener('click', () => {
     const sock = ensureSocket();
@@ -715,6 +900,7 @@ export function initChessApp() {
       state.online.color = res.color;
       const inp = document.getElementById('input-room');
       if (inp) inp.value = res.roomCode;
+      persistOnlineSession();
       setOnlineStatus(`Sala ${res.roomCode} criada`);
       toast(`Sala ${res.roomCode} criada.`);
     });
@@ -725,11 +911,13 @@ export function initChessApp() {
     if (!code) { toast('Informe o código da sala.'); return; }
     const sock = ensureSocket();
     if (!sock) return;
-    sock.emit('join_game', { room_code: code, name: 'Jogador 2', token: state.online.token || undefined }, (res) => {
+    const sameRoom = state.online.roomCode === code;
+    sock.emit('join_game', { room_code: code, name: 'Jogador 2', token: sameRoom ? (state.online.token || undefined) : undefined }, (res) => {
       if (!res || res.ok === false) { toast(res?.error || 'Erro ao entrar na sala.'); return; }
       state.online.roomCode = res.roomCode;
       state.online.token = res.token;
       state.online.color = res.color;
+      persistOnlineSession();
       toast(`Conectado à sala ${res.roomCode}.`);
     });
   });
@@ -741,18 +929,51 @@ export function initChessApp() {
   });
 
   // ---------- Campeonato ----------
-  document.getElementById('btn-gen-tourn')?.addEventListener('click', () => {
-    const size = Number(document.getElementById('tourn-size')?.value || 4);
+  function renderTournament() {
     const bracket = document.getElementById('tourn-bracket');
     if (!bracket) return;
+    const t = state.tournament;
+    if (!t.rounds.length) { bracket.innerHTML = ''; return; }
+    const names = ['Final', 'Semifinais', 'Quartas de final', 'Oitavas de final', 'Primeira fase'];
+    bracket.innerHTML = t.rounds.map((matches, ri) => {
+      const label = matches.length === 1 ? 'Final' : names[Math.min(names.length - 1, Math.log2(matches.length) + 1)] || `Fase ${ri + 1}`;
+      const rows = matches.map((m, mi) => {
+        const btn = (name) => name
+          ? `<button type="button" data-tround="${ri}" data-tmatch="${mi}" data-twinner="${name}" class="px-2 py-1 rounded-lg ${m.winner === name ? 'bg-emerald-600 text-white font-bold' : 'bg-slate-200 dark:bg-slate-800'}">${name}</button>`
+          : '<span class="px-2 py-1 opacity-50">a definir</span>';
+        return `<div class="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">${btn(m.a)}<span class="opacity-60">vs</span>${btn(m.b)}</div>`;
+      }).join('');
+      return `<div class="space-y-1.5"><p class="font-bold">${label}</p>${rows}</div>`;
+    }).join('') + (t.champion ? `<p class="p-2 rounded-lg bg-emerald-600 text-white font-bold text-center">🏆 Campeão: ${t.champion}</p>` : '<p class="opacity-70">Clique no vencedor de cada confronto para avançar.</p>');
+    bracket.querySelectorAll('button[data-twinner]').forEach(b => b.addEventListener('click', () => {
+      const ri = Number(b.dataset.tround), mi = Number(b.dataset.tmatch);
+      const match = t.rounds[ri][mi];
+      if (!match.a || !match.b) return;
+      match.winner = b.dataset.twinner;
+      if (ri === t.rounds.length - 1) { t.champion = match.winner; }
+      else {
+        const next = t.rounds[ri + 1][Math.floor(mi / 2)];
+        if (mi % 2 === 0) next.a = match.winner; else next.b = match.winner;
+        next.winner = null;
+        t.champion = null;
+      }
+      renderTournament();
+    }));
+  }
+
+  document.getElementById('btn-gen-tourn')?.addEventListener('click', () => {
+    const size = Number(document.getElementById('tourn-size')?.value || 4);
     const players = Array.from({ length: size }, (_, i) => `Jogador ${i + 1}`);
-    const matches = [];
-    for (let i = 0; i < players.length; i += 2) {
-      const winner = Math.random() < 0.5 ? players[i] : players[i + 1];
-      matches.push(`<div class="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex justify-between"><span>${players[i]} vs ${players[i + 1]}</span><span class="text-emerald-500 font-bold">→ ${winner}</span></div>`);
+    const rounds = [];
+    let count = size / 2;
+    while (count >= 1) {
+      rounds.push(Array.from({ length: count }, () => ({ a: null, b: null, winner: null })));
+      count = Math.floor(count / 2);
     }
-    bracket.innerHTML = matches.join('');
-    toast(`Chaveamento de ${size} jogadores gerado.`);
+    rounds[0].forEach((m, i) => { m.a = players[i * 2]; m.b = players[i * 2 + 1]; });
+    state.tournament = { rounds, round: 0, champion: null };
+    renderTournament();
+    toast(`Chaveamento de ${size} jogadores gerado. Clique nos vencedores.`);
   });
 
   // ---------- Aberturas ----------
@@ -799,6 +1020,7 @@ export function initChessApp() {
   document.getElementById('btn-op-play')?.addEventListener('click', () => {
     stopOpeningDemo();
     const o = OPENINGS[state.openingIdx] || OPENINGS[0];
+    setGameMode('hvh');
     startNewLocalGame(START_FEN);
     let step = 0;
     state.openingTimer = setInterval(() => {
@@ -811,6 +1033,7 @@ export function initChessApp() {
   document.getElementById('btn-op-playpos')?.addEventListener('click', () => {
     stopOpeningDemo();
     const o = OPENINGS[state.openingIdx] || OPENINGS[0];
+    setGameMode('hvh');
     startNewLocalGame(START_FEN);
     for (const uci of o.uci) {
       const entry = state.engine.moveUci(uci);
@@ -824,7 +1047,10 @@ export function initChessApp() {
   function loadPuzzle() {
     const arr = PUZZLES[state.puzzleCat] || PUZZLES.m1;
     const puz = arr[state.puzzleIdx % arr.length];
+    setGameMode('hvh');
     startNewLocalGame(puz.fen);
+    state.puzzle = { active: true, side: state.engine.turn, mateIn: puz.mate, movesLeft: puz.mate, solved: false, solution: puz.solution || [] };
+    state.flipped = state.engine.turn === 'b';
     const title = document.getElementById('puz-title');
     const turn = document.getElementById('puz-turn');
     const fb = document.getElementById('puz-feedback');
@@ -846,12 +1072,42 @@ export function initChessApp() {
     });
   });
   document.getElementById('btn-puz-hint')?.addEventListener('click', () => {
-    const move = bestAIMove(state.engine, 3, { timeBudgetMs: 400 });
+    const sol = state.puzzle.solution || [];
+    const played = state.engine.history.map(h => state.engine.moveToUci(h.move));
+    const hintUci = played.every((u, i) => sol[i] === u) ? sol[played.length] : null;
+    const move = hintUci
+      ? state.engine.legalMoves().find(m => state.engine.moveToUci(m) === hintUci)
+      : bestAIMove(state.engine, 3, { timeBudgetMs: 400 });
     if (move) { state.hintSq = { from: move.from, to: move.to }; renderAll(); }
   });
   document.getElementById('btn-puz-sol')?.addEventListener('click', () => {
-    const move = bestAIMove(state.engine, 4, { timeBudgetMs: 600 });
-    if (move) { commitMove(move); }
+    const fb = document.getElementById('puz-feedback');
+    if (fb) fb.textContent = 'Reproduzindo a solução…';
+    const sol = [...(state.puzzle.solution || [])];
+    loadPuzzle();
+    state.puzzle.active = false;
+    let solIdx = 0;
+    const stepSol = () => {
+      if (solIdx < sol.length) {
+        const entry = state.engine.moveUci(sol[solIdx++]);
+        state.viewPly = state.engine.history.length;
+        if (entry) { state.lastMove = entry.move; renderAll(entry.move); }
+        state.aiTimer = setTimeout(stepSol, 650);
+        return;
+      }
+      if (state.engine.status().state === 'mate') {
+        if (fb) fb.textContent = 'Solução reproduzida: xeque-mate.';
+        return;
+      }
+      const move = bestAIMove(state.engine, 4, { timeBudgetMs: 600 });
+      if (!move) return;
+      state.engine.move(move);
+      state.viewPly = state.engine.history.length;
+      state.lastMove = move;
+      renderAll(move);
+      state.aiTimer = setTimeout(stepSol, 650);
+    };
+    stepSol();
   });
   document.getElementById('btn-puz-retry')?.addEventListener('click', loadPuzzle);
   document.getElementById('btn-puz-next')?.addEventListener('click', () => { state.puzzleIdx++; loadPuzzle(); });
@@ -866,6 +1122,49 @@ export function initChessApp() {
   document.getElementById('btn-nav-prev')?.addEventListener('click', () => setViewPly(state.viewPly - 1));
   document.getElementById('btn-nav-next')?.addEventListener('click', () => setViewPly(state.viewPly + 1));
   document.getElementById('btn-nav-end')?.addEventListener('click', () => setViewPly(state.engine.history.length));
+  function renderAnalysis() {
+    const panel = document.getElementById('analysis-panel');
+    const summary = document.getElementById('analysis-summary');
+    const graph = document.getElementById('analysis-graph');
+    const movesEl = document.getElementById('analysis-moves');
+    if (!panel || !summary || !graph || !movesEl) return;
+    const hist = state.engine.history;
+    const snaps = state.engine.snapshots;
+    if (!hist.length || snaps.length < 2) {
+      panel.hidden = false;
+      summary.textContent = 'Jogue alguns lances antes de analisar.';
+      graph.innerHTML = ''; movesEl.innerHTML = '';
+      return;
+    }
+    const evals = snaps.map(fen => evalEng(new ChessEngine(fen)));
+    const onlyErrors = document.getElementById('only-errors')?.checked;
+    let errors = 0, blunders = 0;
+    const rows = hist.map((h, i) => {
+      const before = evals[i], after = evals[i + 1];
+      const moverWhite = i % 2 === 0;
+      const loss = Math.max(0, moverWhite ? before - after : after - before);
+      const label = loss >= 300 ? 'capivarada' : loss >= 150 ? 'erro' : loss >= 60 ? 'imprecisão' : 'bom';
+      if (label === 'erro') errors++;
+      if (label === 'capivarada') blunders++;
+      return { i, san: h.san, loss, label, after };
+    });
+    panel.hidden = false;
+    summary.textContent = `${hist.length} lances analisados · ${errors} erro(s) · ${blunders} capivarada(s). Avaliação final ${(evals.at(-1) / 100).toFixed(2)} (positivo = brancas).`;
+    const maxAbs = Math.max(300, ...evals.map(v => Math.abs(v)));
+    graph.innerHTML = evals.map(v => {
+      const h = Math.max(4, Math.round(Math.abs(v) / maxAbs * 100));
+      return `<div title="${(v / 100).toFixed(2)}" style="height:${h}%" class="w-2 shrink-0 ${v >= 0 ? 'bg-slate-100 border border-slate-400' : 'bg-slate-800'}"></div>`;
+    }).join('');
+    const visible = onlyErrors ? rows.filter(r => r.label === 'erro' || r.label === 'capivarada') : rows;
+    movesEl.innerHTML = visible.length
+      ? visible.map(r => `<div class="flex justify-between py-0.5 border-b border-slate-500/20"><span>${Math.floor(r.i / 2) + 1}${r.i % 2 ? '…' : '.'} ${r.san}</span><span>${r.label}${r.loss ? ` (−${(r.loss / 100).toFixed(2)})` : ''}</span></div>`).join('')
+      : '<p class="py-2 opacity-70">Nenhum erro ou capivarada nesta partida. 👏</p>';
+  }
+
+  document.getElementById('btn-analyze')?.addEventListener('click', renderAnalysis);
+  document.getElementById('only-errors')?.addEventListener('change', () => {
+    if (!document.getElementById('analysis-panel')?.hidden) renderAnalysis();
+  });
   document.getElementById('btn-copy-pgn')?.addEventListener('click', async () => {
     try { await navigator.clipboard?.writeText(buildPGN()); toast('PGN copiado.'); } catch {}
   });
@@ -881,6 +1180,7 @@ export function initChessApp() {
   // ---------- Controles de animação & cabeçalho ----------
   document.getElementById('select-speed')?.addEventListener('change', (e) => {
     state.animMs = Number(e.target.value) || 0;
+    document.documentElement.style.setProperty('--anim-ms', `${state.animMs}ms`);
   });
   document.getElementById('btn-toggle-arrows')?.addEventListener('click', (e) => {
     state.showArrows = !state.showArrows;
@@ -896,6 +1196,7 @@ export function initChessApp() {
   });
   document.getElementById('btn-demo-anim')?.addEventListener('click', () => {
     const sample = ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4', 'g8f6'];
+    setGameMode('hvh');
     startNewLocalGame(START_FEN);
     let i = 0;
     stopOpeningDemo();
@@ -949,6 +1250,8 @@ export function initChessApp() {
     btn.addEventListener('click', () => {
       state.boardTheme = btn.dataset.btheme || 'emerald';
       document.body.dataset.board = state.boardTheme;
+      document.body.style.removeProperty('--sq-light');
+      document.body.style.removeProperty('--sq-dark');
       document.querySelectorAll('.btheme-btn').forEach(b => {
         const active = b === btn;
         b.classList.toggle('bg-emerald-600', active);
@@ -958,15 +1261,73 @@ export function initChessApp() {
   });
 
   document.getElementById('color-light')?.addEventListener('input', (e) => {
-    document.documentElement.style.setProperty('--sq-light', e.target.value);
+    document.body.style.setProperty('--sq-light', e.target.value);
   });
   document.getElementById('color-dark')?.addEventListener('input', (e) => {
-    document.documentElement.style.setProperty('--sq-dark', e.target.value);
+    document.body.style.setProperty('--sq-dark', e.target.value);
   });
 
+  document.getElementById('cancel-premove')?.addEventListener('click', () => {
+    if (state.premove || state.premoveSel) toast('Pré-lance cancelado.');
+    state.premove = null;
+    state.premoveSel = null;
+  });
+
+  // Arrastar peças (mouse/toque): pressionar na origem, soltar no destino.
+  if (stage) {
+    let dragFrom = null, dragMoved = false, downXY = null;
+    const pointToRC = (ev) => {
+      const rect = stage.getBoundingClientRect();
+      const vc = Math.floor(((ev.clientX - rect.left) / rect.width) * 8);
+      const vr = Math.floor(((ev.clientY - rect.top) / rect.height) * 8);
+      if (vc < 0 || vc > 7 || vr < 0 || vr > 7) return null;
+      return { r: state.flipped ? 7 - vr : vr, c: state.flipped ? 7 - vc : vc };
+    };
+    stage.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      if (document.getElementById('arrow-tool')?.getAttribute('aria-pressed') === 'true') return;
+      dragFrom = pointToRC(ev);
+      downXY = { x: ev.clientX, y: ev.clientY };
+      dragMoved = false;
+    });
+    stage.addEventListener('pointermove', (ev) => {
+      if (downXY && Math.hypot(ev.clientX - downXY.x, ev.clientY - downXY.y) > 12) dragMoved = true;
+    });
+    stage.addEventListener('pointerup', (ev) => {
+      const to = pointToRC(ev);
+      if (dragFrom && dragMoved && to && (to.r !== dragFrom.r || to.c !== dragFrom.c)) {
+        state.suppressClickUntil = Date.now() + 350;
+        const from = dragFrom;
+        dragFrom = null; downXY = null; dragMoved = false;
+        state.suppressClickUntil = 0;
+        handleSquareClick(from.r, from.c);
+        handleSquareClick(to.r, to.c);
+        state.suppressClickUntil = Date.now() + 350;
+        return;
+      }
+      dragFrom = null; downXY = null; dragMoved = false;
+    });
+    stage.addEventListener('pointercancel', () => { dragFrom = null; downXY = null; dragMoved = false; });
+  }
+
+  // Restaurar sessao online (reconexao apos recarregar)
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('xv-online') || 'null');
+    if (saved?.roomCode && saved?.token) {
+      state.online.roomCode = saved.roomCode;
+      state.online.token = saved.token;
+      state.online.color = saved.color || null;
+      const inp = document.getElementById('input-room');
+      if (inp) inp.value = saved.roomCode;
+      setOnlineStatus(`Sala ${saved.roomCode} salva — clique em Entrar para reconectar`);
+    }
+  } catch {}
+
+  syncTimePreset();
   renderOpeningsList();
   syncOpeningDetail();
   syncBotPreview();
+  syncOnlineButtons();
 
   return {
     state,
