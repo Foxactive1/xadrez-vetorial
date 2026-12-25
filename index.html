@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Xadrez Vetorial 3 — Brasil</title>
+  <title>Xadrez Vetorial 9.1 — Brasil</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Google Fonts -->
@@ -277,7 +277,45 @@
     .clock-low {color:#ef4444!important}
     .game-result {padding:12px;border-radius:12px;background:#b91c1c;color:white;text-align:center;font-weight:800}
     @media(max-width:480px){#custom-time:not([hidden]){grid-template-columns:1fr}}
-</style>
+
+    /* V7: acabamento e controles */
+    .board-stage { border-radius: 12px; outline: 5px solid #263344; box-shadow: 0 20px 50px #0005, 0 0 0 8px #64748b35; }
+    .piece-sprite svg { width: 94%; height: 94%; filter: drop-shadow(0 2px 2px #0006); }
+    .pstyle-btn { min-height: 64px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; border:1px solid #94a3b84d; transition:transform .15s,box-shadow .15s; }
+    .pstyle-btn:hover { transform:translateY(-2px); }
+    .pstyle-btn svg { width:34px; height:34px; }
+    .pstyle-btn[aria-pressed="true"] { box-shadow:0 0 0 2px #10b981; }
+    .sq:focus-visible, button:focus-visible { outline:2px solid #38bdf8; outline-offset:-2px; }
+    #online-status { white-space:normal; overflow:visible; }
+    @media (prefers-reduced-motion:reduce) { .piece-sprite { transition:none!important; } }
+
+    /* 8.1: layout adaptativo */
+    main > section { min-width:0; }
+    .board-stage { max-width:min(100%, 620px); }
+    #display-mode { font:inherit; font-size:14px; font-weight:700; cursor:pointer; border:1px solid #64748b66; border-radius:12px; padding:9px 12px; color:inherit; background:#64748b20; }
+    @media (max-width:640px) {
+      header { position:relative!important; }
+      main { padding:12px!important; gap:16px!important; }
+      .board-stage { width:100%; outline-width:3px; }
+      button, select { touch-action:manipulation; }
+      #profile8 { padding:12px; }
+    }
+    @media (min-width:768px) and (max-width:1023px) {
+      .board-stage { max-width:min(78vw,680px); }
+    }
+    @media (min-width:1024px) and (max-width:1599px) {
+      .board-stage { max-width:min(100%, 68vh, 740px); }
+    }
+    @media (min-width:1600px) {
+      body { font-size:20px; }
+      main, header > div { max-width: min(94vw, 2200px)!important; }
+      .board-stage { max-width:min(100%, 78vh, 1100px); }
+      button, select, input { font-size: max(18px, 1em); }
+      main { gap:28px!important; }
+    }
+    :fullscreen { overflow:auto; }
+    #board-stage:fullscreen { width:min(100vw,100vh); height:min(100vw,100vh); max-width:none; margin:auto; }
+  </style>
 </head>
 <body class="bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen transition-colors duration-300" data-board="emerald">
 
@@ -291,12 +329,13 @@
           </svg>
         </div>
         <div>
-          <h1 class="text-base sm:text-lg font-extrabold tracking-tight leading-none">Xadrez Vetorial 3</h1>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400">SVG Animado • IA Alfa-Beta • Online • Campeonato • 20 Aberturas • Puzzles</p>
+          <h1 class="text-base sm:text-lg font-extrabold tracking-tight leading-none">Xadrez Vetorial 9.1</h1>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">SVG Animado • IA Alfa-Beta • Online • Campeonato • Aberturas • Puzzles</p>
         </div>
       </div>
 
       <div class="flex items-center gap-2">
+        <button id="display-mode" type="button" title="Alternar tela cheia">Tela cheia</button>
         <button id="btn-sound-toggle" title="Som ligado/desligado" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 transition">🔊 Som: ON</button>
         <button id="btn-theme-toggle" title="Alternar Modo Escuro / Claro" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 transition">
           <span class="hidden dark:inline">☀️ Claro</span>
@@ -328,17 +367,27 @@
 
       <!-- Palco SVG do Tabuleiro -->
       <div id="analysis-panel" hidden style="width:min(92vw,620px);margin:8px auto;padding:12px;border:1px solid #64748b;border-radius:12px">
-        <b>Análise da partida</b><p id="analysis-summary"></p><div id="analysis-moves" style="max-height:240px;overflow:auto;font-size:13px"></div>
+        <b>Análise da partida</b><p id="analysis-summary"></p>
+        <div id="analysis-graph" style="display:flex;align-items:center;gap:2px;height:90px;overflow-x:auto;border-bottom:1px solid #64748b;margin:10px 0"></div>
+        <label><input type="checkbox" id="only-errors"> Mostrar apenas erros e capivaradas</label>
+        <button id="save-pgn" class="extra-btn">Exportar PGN</button><div id="analysis-moves" style="max-height:240px;overflow:auto;font-size:13px"></div>
         <small>Estimativa local por busca limitada, não é Stockfish nem a precisão oficial do Chess.com.</small>
       </div>
       <div id="eval-panel" style="width:min(92vw,620px);margin:0 auto 8px;font-size:12px">
         <div style="display:flex;justify-content:space-between;align-items:center"><b>Vantagem estimada</b><span id="eval-score">0.00</span></div>
         <div style="height:14px;background:#20252d;border:1px solid #888;border-radius:8px;overflow:hidden;position:relative"><div id="eval-fill" style="height:100%;width:50%;background:#f8fafc;transition:width .3s"></div><div style="position:absolute;left:50%;top:0;height:100%;border-left:1px solid #999"></div></div>
       </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:8px auto;max-width:620px">
+        <button id="arrow-tool" class="extra-btn" aria-pressed="false">Desenhar setas: OFF</button>
+        <button id="clear-marks" class="extra-btn">Limpar marcações</button>
+        <button id="cancel-premove" class="extra-btn">Cancelar pré-lance</button>
+        <small style="width:100%;text-align:center">PC: botão direito e arraste. Celular: ative o modo de setas e toque em duas casas. Contra IA: prepare um lance enquanto ela pensa.</small>
+      </div>
       <div class="board-stage" id="board-stage">
         <div class="board-grid" id="board-grid"></div>
         <div class="pieces-layer" id="pieces-layer"></div>
         <svg class="arrow-layer" id="arrow-layer" viewBox="0 0 800 800"></svg>
+        <svg id="annotation-layer" viewBox="0 0 800 800" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:8"></svg>
         <div class="fx-layer" id="fx-layer"></div>
       </div>
 
@@ -407,6 +456,7 @@
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5" id="game-mode-btns">
             <button data-mode="hvh" class="gmode-btn py-2 px-2 rounded-xl text-xs font-bold bg-emerald-600 text-white">Humano x Humano</button>
             <button data-mode="hva" class="gmode-btn py-2 px-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Humano x IA</button>
+            <button data-mode="ava" class="gmode-btn py-2 px-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">IA x IA</button>
             <button data-mode="free" class="gmode-btn py-2 px-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Modo Livre</button>
             <button data-mode="online" class="gmode-btn py-2 px-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Online (Sala)</button>
             <button data-mode="tournament" class="gmode-btn py-2 px-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800 col-span-2 sm:col-span-2">🏆 Campeonato</button>
@@ -462,14 +512,72 @@
 
           <!-- Painel HxIA -->
           <div id="mp-hva" class="hidden space-y-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+            <div class="space-y-1.5">
+              <span class="block text-xs font-bold uppercase tracking-wider text-slate-500">Escolha seu adversário</span>
+              <div class="grid grid-cols-3 gap-2" id="bot-cards">
+                <button type="button" data-bot="lucas" class="bot-card flex flex-col items-center gap-1 p-2 rounded-xl border-2 border-emerald-500 bg-emerald-500/10 text-center transition hover:scale-[1.02]">
+                  <span class="w-11 h-11 rounded-full overflow-hidden border-2 border-sky-500 bg-sky-100 dark:bg-sky-950 flex items-center justify-center">
+                    <svg viewBox="0 0 64 64" class="w-full h-full"><rect width="64" height="64" fill="#dbeafe"/><circle cx="32" cy="26" r="13" fill="#f1c27d"/><path d="M19 24c0-10 26-10 26 0-3-6-23-6-26 0z" fill="#1e293b"/><path d="M12 58c2-14 38-14 40 0z" fill="#2563eb"/><circle cx="27" cy="26" r="2" fill="#0f172a"/><circle cx="37" cy="26" r="2" fill="#0f172a"/><path d="M27 32q5 4 10 0" stroke="#0f172a" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M17 25a15 15 0 0 1 30 0" fill="none" stroke="#0f172a" stroke-width="3"/><rect x="14" y="22" width="5" height="10" rx="2" fill="#3b82f6"/><rect x="45" y="22" width="5" height="10" rx="2" fill="#3b82f6"/></svg>
+                  </span>
+                  <span class="text-xs font-extrabold leading-tight">Lucas</span>
+                  <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-sky-500/20 text-sky-700 dark:text-sky-300">Elo 420</span>
+                </button>
+                <button type="button" data-bot="sofia" class="bot-card flex flex-col items-center gap-1 p-2 rounded-xl border-2 border-transparent bg-white dark:bg-slate-900 text-center transition hover:scale-[1.02]">
+                  <span class="w-11 h-11 rounded-full overflow-hidden border-2 border-emerald-500 bg-emerald-100 dark:bg-emerald-950 flex items-center justify-center">
+                    <svg viewBox="0 0 64 64" class="w-full h-full"><rect width="64" height="64" fill="#d1fae5"/><circle cx="32" cy="26" r="13" fill="#f5cfa0"/><path d="M17 28c0-15 30-15 30 0 2 8-2 13-5 15 0-8-2-15-10-15s-10 7-10 15c-3-2-7-7-5-15z" fill="#451a03"/><path d="M12 58c2-14 38-14 40 0z" fill="#059669"/><circle cx="26" cy="26" r="4.5" fill="none" stroke="#0f172a" stroke-width="1.8"/><circle cx="38" cy="26" r="4.5" fill="none" stroke="#0f172a" stroke-width="1.8"/><line x1="30.5" y1="26" x2="33.5" y2="26" stroke="#0f172a" stroke-width="1.8"/><circle cx="26" cy="26" r="1.5" fill="#0f172a"/><circle cx="38" cy="26" r="1.5" fill="#0f172a"/><path d="M28 33q4 3 8 0" stroke="#0f172a" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
+                  </span>
+                  <span class="text-xs font-extrabold leading-tight">Sofia</span>
+                  <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">Elo 480</span>
+                </button>
+                <button type="button" data-bot="custom" class="bot-card flex flex-col items-center gap-1 p-2 rounded-xl border-2 border-transparent bg-white dark:bg-slate-900 text-center transition hover:scale-[1.02]">
+                  <span id="custom-bot-avatar" class="w-11 h-11 rounded-full overflow-hidden border-2 border-purple-500 bg-slate-200 dark:bg-slate-800 flex items-center justify-center">
+                    <svg viewBox="0 0 64 64" class="w-full h-full"><rect width="64" height="64" fill="#1e293b"/><rect x="16" y="20" width="32" height="24" rx="8" fill="#64748b"/><line x1="32" y1="12" x2="32" y2="20" stroke="#94a3b8" stroke-width="3"/><circle cx="32" cy="10" r="4" fill="#10b981"/><circle cx="25" cy="31" r="4" fill="#38bdf8"/><circle cx="39" cy="31" r="4" fill="#38bdf8"/><rect x="24" y="38" width="16" height="3" rx="1.5" fill="#e2e8f0"/></svg>
+                  </span>
+                  <span class="text-xs font-extrabold leading-tight">IA Elo</span>
+                  <span id="custom-bot-badge" class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-purple-500/20 text-purple-700 dark:text-purple-300">Elo 1200</span>
+                </button>
+              </div>
+              <div id="bot-preview-box" class="flex items-center gap-2.5 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <div id="bot-preview-avatar" class="w-9 h-9 rounded-full overflow-hidden shrink-0 border-2 border-sky-500"></div>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5">
+                    <span id="bot-preview-name" class="text-xs font-extrabold truncate">Lucas "O Apressado"</span>
+                    <span id="bot-preview-tier" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800">Iniciante</span>
+                  </div>
+                  <p id="bot-preview-quote" class="text-[11px] text-slate-600 dark:text-slate-300 italic truncate">"Bora! Prometo não entregar a Dama logo no início…"</p>
+                </div>
+              </div>
+            </div>
+
+            <div id="custom-elo-wrap" class="hidden space-y-1.5 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+              <div class="flex items-center justify-between text-xs font-bold">
+                <span>Força da IA (Elo personalizado)</span>
+                <span id="ai-elo-display" class="font-mono text-emerald-600 dark:text-emerald-400">1200 • Intermediário</span>
+              </div>
+              <input id="ai-elo-slider" type="range" min="400" max="2400" step="100" value="1200" class="w-full accent-emerald-600 cursor-pointer" />
+              <div class="flex justify-between text-[10px] text-slate-400 font-mono">
+                <span>400</span><span>900</span><span>1400</span><span>1900</span><span>2400</span>
+              </div>
+            </div>
+
             <div class="grid grid-cols-2 gap-2.5">
               <div>
-                <label class="block text-xs font-semibold text-slate-500 mb-1">Dificuldade</label>
+                <label class="block text-xs font-semibold text-slate-500 mb-1">Dificuldade / Motor</label>
                 <select id="ai-level" class="w-full px-2.5 py-2 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700">
                   <option value="1">Iniciante (Prof. 1)</option>
                   <option value="2" selected>Intermediário (Prof. 2)</option>
                   <option value="3">Avançado (Prof. 3)</option>
+                  <option value="4">Mestre (Prof. 4 + TT)</option>
+                  <option value="5">Grão-Mestre (Prof. 5)</option>
                 </select>
+                <label class="text-xs font-bold">Tempo máximo de busca (aproximado)
+                  <select id="ai-time" class="w-full rounded-lg p-2 bg-slate-200 dark:bg-slate-800">
+                    <option value="250">0,25 s</option><option value="750" selected>0,75 s</option><option value="1500">1,5 s</option><option value="3000">3 s</option><option value="5000">5 s</option><option value="10000">10 s</option>
+                  </select>
+                </label>
+                <label class="text-xs font-bold">Estilo do bot
+                  <select id="ai-style" class="w-full rounded-lg p-2 bg-slate-200 dark:bg-slate-800"><option value="balanced">Equilibrado</option><option value="attack">Agressivo</option><option value="defense">Defensivo</option></select>
+                </label>
               </div>
               <div>
                 <label class="block text-xs font-semibold text-slate-500 mb-1">Sua Cor</label>
@@ -479,7 +587,55 @@
                 </select>
               </div>
             </div>
-            <button id="btn-new-hva" class="w-full py-2.5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition">Jogar contra IA</button>
+            <button id="btn-new-hva" class="w-full py-2.5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition">Jogar contra Bot</button>
+          </div>
+
+          <!-- Painel IAxIA -->
+          <div id="mp-ava" class="hidden space-y-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+            <div class="grid grid-cols-2 gap-2.5">
+              <div class="space-y-1.5">
+                <span class="block text-xs font-bold">Brancas (IA 1)</span>
+                <select id="ava-w-level" class="w-full px-2 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700">
+                  <option value="1">Iniciante (Prof. 1)</option>
+                  <option value="2" selected>Intermediário (Prof. 2)</option>
+                  <option value="3">Avançado (Prof. 3)</option>
+                  <option value="4">Mestre (Prof. 4 + TT)</option>
+                  <option value="5">Grão-Mestre (Prof. 5)</option>
+                </select>
+                <select id="ava-w-style" class="w-full px-2 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700">
+                  <option value="balanced">Equilibrado</option>
+                  <option value="attack">Agressivo</option>
+                  <option value="defense">Defensivo</option>
+                </select>
+              </div>
+              <div class="space-y-1.5">
+                <span class="block text-xs font-bold">Pretas (IA 2)</span>
+                <select id="ava-b-level" class="w-full px-2 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700">
+                  <option value="1">Iniciante (Prof. 1)</option>
+                  <option value="2" selected>Intermediário (Prof. 2)</option>
+                  <option value="3">Avançado (Prof. 3)</option>
+                  <option value="4">Mestre (Prof. 4 + TT)</option>
+                  <option value="5">Grão-Mestre (Prof. 5)</option>
+                </select>
+                <select id="ava-b-style" class="w-full px-2 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700">
+                  <option value="balanced">Equilibrado</option>
+                  <option value="attack">Agressivo</option>
+                  <option value="defense">Defensivo</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-500 mb-1">Intervalo entre lances</label>
+              <select id="ava-delay" class="w-full px-2.5 py-2 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700">
+                <option value="200">Rápido (0,2 s)</option>
+                <option value="650" selected>Normal (0,65 s)</option>
+                <option value="1400">Lento (1,4 s)</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="btn-new-ava" class="py-2.5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition">Iniciar IA x IA</button>
+              <button id="btn-pause-ava" class="py-2.5 rounded-xl text-sm font-bold bg-amber-500 hover:bg-amber-600 text-white transition">Pausar</button>
+            </div>
           </div>
 
           <!-- Painel Modo Livre -->
@@ -513,7 +669,7 @@
 
           <!-- Painel Online -->
           <div id="mp-online" class="hidden space-y-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
-            <p class="text-xs text-slate-500 dark:text-slate-400">Sincroniza entre abas (BroadcastChannel) e entre dispositivos quando o Firebase estiver configurado.</p>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Teste local: abas da mesma origem. Para jogar em dispositivos diferentes, é necessário configurar Firebase. Sem Firebase, o código não funciona pela internet.</p>
             <button id="btn-create-room" class="w-full py-2.5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition">Criar Nova Sala</button>
             <div class="flex gap-2">
               <input id="input-room" type="text" maxlength="6" placeholder="Código (Ex: A1B2C3)" class="flex-1 px-3 py-2 rounded-xl text-xs font-mono uppercase bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700" />
@@ -531,7 +687,7 @@
               <span class="text-sm font-bold">Chaveamento Eliminatório</span>
               <select id="tourn-size" class="px-2 py-1 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700">
                 <option value="4">4 Jogadores</option>
-                <option value="8">8 Jogadores</option>
+                <option value="8">8 Jogadores</option><option value="16">16 Jogadores</option><option value="32">32 Jogadores</option>
               </select>
             </div>
             <button id="btn-gen-tourn" class="w-full py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white">Gerar Novo Campeonato</button>
@@ -562,9 +718,11 @@
         <!-- ABA: PUZZLES (MATE EM 1, 2 E 3) -->
         <div id="side-puzzles" class="hidden space-y-3">
           <div class="grid grid-cols-3 gap-1.5">
-            <button data-pcat="m1" class="pcat-btn py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white">Mate em 1 (5)</button>
-            <button data-pcat="m2" class="pcat-btn py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Mate em 2 (3)</button>
-            <button data-pcat="m3" class="pcat-btn py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Mate em 3 (2)</button>
+            <button data-pcat="m1" class="pcat-btn py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white">Mate em 1 (14)</button>
+            <button data-pcat="m2" class="pcat-btn py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Mate em 2 (14)</button>
+            <button data-pcat="m3" class="pcat-btn py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Mate em 3 (14)</button>
+            <button data-pcat="m4" class="pcat-btn py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Mate em 4 (2)</button>
+            <button data-pcat="m5" class="pcat-btn py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Mate em 5 (2)</button>
           </div>
           <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-1.5">
             <div class="flex items-center justify-between">
@@ -604,7 +762,11 @@
         <div id="side-config" class="hidden space-y-4">
           <div>
             <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Estilo das Peças Vetoriais (SVG)</label>
-            <div class="grid grid-cols-3 gap-2">
+            <div class="grid grid-cols-3 gap-2" id="piece-gallery">
+<button data-pstyle="ivory" class="pstyle-btn py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Marfim</button>
+<button data-pstyle="obsidian" class="pstyle-btn py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Obsidiana</button>
+<button data-pstyle="bronze" class="pstyle-btn py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Bronze</button>
+<button data-pstyle="sapphire" class="pstyle-btn py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Safira</button>
 <button data-pstyle="gold" class="pstyle-btn py-2.5 px-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Ouro</button>
 <button data-pstyle="ice" class="pstyle-btn py-2.5 px-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Cristal</button>
 <button data-pstyle="neon" class="pstyle-btn py-2.5 px-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Neon</button>
@@ -628,6 +790,10 @@
               <button data-btheme="graphite" class="btheme-btn py-2.5 px-3 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Grafite Minimalista</button>
               <button data-btheme="parchment" class="btheme-btn py-2.5 px-3 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800">Pergaminho Vintage</button>
             </div>
+          <div id="custom-board-colors" class="flex items-center gap-3 p-2 text-xs">
+            <label>Casa clara <input type="color" id="color-light" value="#eeeed2"></label>
+            <label>Casa escura <input type="color" id="color-dark" value="#769656"></label>
+          </div>
           </div>
         </div>
 
@@ -768,9 +934,21 @@
       const UNICODE = { wK:'♔',wQ:'♕',wR:'♖',wB:'♗',wN:'♘',wP:'♙',bK:'♚',bQ:'♛',bR:'♜',bB:'♝',bN:'♞',bP:'♟' };
       const PVAL = { P:100, N:320, B:330, R:500, Q:900, K:20000 };
 
+      let pieceSvgSerial = 0;
       function getPieceSVG(code, style = 'staunton') {
         const w = code[0] === 'w';
         const t = code[1];
+        const finishes = {
+          ivory: [['#fffdf1','#e7d6ae','#ae8b57','#60472e'],['#796353','#302820','#171411','#f0d8ae']],
+          obsidian: [['#ffffff','#d7e2ef','#8294a9','#344356'],['#69758b','#202839','#080d18','#aabbd1']],
+          bronze: [['#fff0c5','#d99b62','#965529','#5b341e'],['#b87c56','#70432d','#3b2119','#f1c18b']],
+          sapphire: [['#effaff','#a9d8ff','#5a9bc7','#245176'],['#5079c2','#233f83','#101d45','#b9d9ff']]
+        };
+        if (finishes[style]) {
+          const a=finishes[style][w?0:1], id='pieceGrad'+(++pieceSvgSerial);
+          const raw=svgClassical(t,`url(#${id})`,a[3],a[2],1.65);
+          return raw.replace('<g ',`<defs><linearGradient id="${id}" x1="0" y1="0" x2="0.85" y2="1"><stop offset="0%" stop-color="${a[0]}"/><stop offset="48%" stop-color="${a[1]}"/><stop offset="100%" stop-color="${a[2]}"/></linearGradient></defs><g `);
+        }
         if (['gold','ice','neon','mono'].includes(style)) {
           const palettes={gold:['#ffe39a','#70400e','#a66c12','#fff1bb'],ice:['#e0faff','#24728c','#22546d','#b7efff'],neon:['#b7ffeb','#087d70','#34235c','#e98aff'],mono:['#ffffff','#333333','#222222','#dddddd']};
           const a=palettes[style]; return svgClassical(t,w?a[0]:a[2],w?a[1]:a[3],w?a[0]:a[2],2.1);
@@ -920,7 +1098,7 @@
                   const nc = c + dc;
                   if (nc >= 0 && nc < 8) {
                     const tg = this.board[nr][nc];
-                    if (tg && tg[0] === opp) {
+                    if (tg && tg[0] === opp && tg[1] !== 'K') {
                       if (nr === pr) ['Q','R','B','N'].forEach(x => moves.push({ from:{r,c}, to:{r:nr,c:nc}, piece:p, cap:tg, promo:x }));
                       else moves.push({ from:{r,c}, to:{r:nr,c:nc}, piece:p, cap:tg });
                     } else if (this.ep && this.ep.r === nr && this.ep.c === nc) {
@@ -934,7 +1112,7 @@
                 const nr = r + dr, nc = c + dc;
                 if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
                   const tg = this.board[nr][nc];
-                  if (!tg || tg[0] === opp) moves.push({ from:{r,c}, to:{r:nr,c:nc}, piece:p, cap:tg || null });
+                  if (!tg || (tg[0] === opp && tg[1] !== 'K')) moves.push({ from:{r,c}, to:{r:nr,c:nc}, piece:p, cap:tg || null });
                 }
               }
             } else if (t === 'B' || t === 'R' || t === 'Q') {
@@ -955,7 +1133,7 @@
                 const nr = r + dr, nc = c + dc;
                 if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
                   const tg = this.board[nr][nc];
-                  if (!tg || tg[0] === opp) moves.push({ from:{r,c}, to:{r:nr,c:nc}, piece:p, cap:tg || null });
+                  if (!tg || (tg[0] === opp && tg[1] !== 'K')) moves.push({ from:{r,c}, to:{r:nr,c:nc}, piece:p, cap:tg || null });
                 }
               }
               // Chess960: rights encode the original rook file (A-H / a-h).
@@ -1019,7 +1197,11 @@
           let san = m.castle === 'K' || m.castle === 'k' ? 'O-O' : m.castle === 'Q' || m.castle === 'q' ? 'O-O-O' : '';
           if (!san) {
             const pt = m.piece[1];
-            if (pt !== 'P') san += pt;
+            if (pt !== 'P') {
+              san += pt;
+              const others=this.legalMoves().filter(x=>x.piece===m.piece && x.to.r===m.to.r && x.to.c===m.to.c && (x.from.r!==m.from.r||x.from.c!==m.from.c));
+              if(others.length) san+=!others.some(x=>x.from.c===m.from.c)?FILES[m.from.c]:!others.some(x=>x.from.r===m.from.r)?String(8-m.from.r):this.rcToAlg(m.from.r,m.from.c);
+            }
             if (m.cap) { if (pt === 'P') san += FILES[m.from.c]; san += 'x'; }
             san += this.rcToAlg(m.to.r, m.to.c);
             if (m.promo) san += '=' + m.promo;
@@ -1056,56 +1238,160 @@
       }
 
       // ============================================================
-      // 4. IA (MINIMAX + ALFA-BETA + PIECE-SQUARE TABLES)
+      // 4. IA AVANÇADA (NEGAMAX + ALFA-BETA + QUIESCENCE + TT + PST COMPLETO)
       // ============================================================
       const PST_P = [[0,0,0,0,0,0,0,0],[50,50,50,50,50,50,50,50],[10,10,20,30,30,20,10,10],[5,5,10,25,25,10,5,5],[0,0,0,20,20,0,0,0],[5,-5,-10,0,0,-10,-5,5],[5,10,10,-20,-20,10,10,5],[0,0,0,0,0,0,0,0]];
       const PST_N = [[-50,-40,-30,-30,-30,-30,-40,-50],[-40,-20,0,0,0,0,-20,-40],[-30,0,10,15,15,10,0,-30],[-30,5,15,20,20,15,5,-30],[-30,0,15,20,20,15,0,-30],[-30,5,10,15,15,10,5,-30],[-40,-20,0,5,5,0,-20,-40],[-50,-40,-30,-30,-30,-30,-40,-50]];
+      const PST_B = [[-20,-10,-10,-10,-10,-10,-10,-20],[-10,0,0,0,0,0,0,-10],[-10,0,5,10,10,5,0,-10],[-10,5,5,10,10,5,5,-10],[-10,0,10,10,10,10,0,-10],[-10,10,10,10,10,10,10,-10],[-10,5,0,0,0,0,5,-10],[-20,-10,-10,-10,-10,-10,-10,-20]];
+      const PST_R = [[0,0,0,0,0,0,0,0],[5,10,10,10,10,10,10,5],[-5,0,0,0,0,0,0,-5],[-5,0,0,0,0,0,0,-5],[-5,0,0,0,0,0,0,-5],[-5,0,0,0,0,0,0,-5],[-5,0,0,0,0,0,0,-5],[0,0,0,5,5,0,0,0]];
+      const PST_Q = [[-20,-10,-10,-5,-5,-10,-10,-20],[-10,0,0,0,0,0,0,-10],[-10,0,5,5,5,5,0,-10],[-5,0,5,5,5,5,0,-5],[0,0,5,5,5,5,0,-5],[-10,5,5,5,5,5,0,-10],[-10,0,5,0,0,0,0,-10],[-20,-10,-10,-5,-5,-10,-10,-20]];
+      const PST_K_MG = [[-30,-40,-40,-50,-50,-40,-40,-30],[-30,-40,-40,-50,-50,-40,-40,-30],[-30,-40,-40,-50,-50,-40,-40,-30],[-30,-40,-40,-50,-50,-40,-40,-30],[-20,-30,-30,-40,-40,-30,-30,-20],[-10,-20,-20,-20,-20,-20,-20,-10],[20,20,0,0,0,0,20,20],[20,30,10,0,0,10,30,20]];
+      const PST_K_EG = [[-50,-40,-30,-20,-20,-30,-40,-50],[-30,-20,-10,0,0,-10,-20,-30],[-30,-10,20,30,30,20,-10,-30],[-30,-10,30,40,40,30,-10,-30],[-30,-10,30,40,40,30,-10,-30],[-30,-10,20,30,30,20,-10,-30],[-30,-30,0,0,0,0,-30,-30],[-50,-30,-30,-30,-30,-30,-30,-50]];
+      const PST_MAP = { P: PST_P, N: PST_N, B: PST_B, R: PST_R, Q: PST_Q };
 
       function evalEng(eng) {
-        let sc = 0;
+        let sc = 0, wB = 0, bB = 0, nonPawnMat = 0;
         for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
           const p = eng.board[r][c]; if (!p) continue;
-          let v = PVAL[p[1]];
-          if (p[1] === 'P') v += p[0] === 'w' ? PST_P[r][c] : PST_P[7-r][c];
-          if (p[1] === 'N') v += p[0] === 'w' ? PST_N[r][c] : PST_N[7-r][c];
-          sc += p[0] === 'w' ? v : -v;
+          const t = p[1], w = p[0] === 'w';
+          if (t === 'B') { if (w) wB++; else bB++; }
+          if (t !== 'P' && t !== 'K') nonPawnMat += PVAL[t];
         }
+        const isEG = nonPawnMat <= 2600;
+        for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+          const p = eng.board[r][c]; if (!p) continue;
+          const t = p[1], w = p[0] === 'w';
+          let v = PVAL[t];
+          if (t === 'K') v += w ? (isEG ? PST_K_EG[r][c] : PST_K_MG[r][c]) : (isEG ? PST_K_EG[7-r][c] : PST_K_MG[7-r][c]);
+          else v += w ? PST_MAP[t][r][c] : PST_MAP[t][7-r][c];
+          sc += w ? v : -v;
+        }
+        if (wB >= 2) sc += 32;
+        if (bB >= 2) sc -= 32;
         return sc;
       }
 
-      function minimax(eng, depth, a, b, max) {
-        if (depth === 0) return evalEng(eng);
-        const ms = eng.legalMoves();
-        if (!ms.length) return eng.inCheck() ? (max ? -99999-depth : 99999+depth) : 0;
-        ms.sort((x,y) => (y.cap ? 1 : 0) - (x.cap ? 1 : 0));
-        if (max) {
-          let best = -Infinity;
-          for (const m of ms) { const c = eng.clone(); c.applyRaw(m); best = Math.max(best, minimax(c, depth-1, a, b, false)); a = Math.max(a, best); if (b <= a) break; }
-          return best;
-        } else {
-          let best = Infinity;
-          for (const m of ms) { const c = eng.clone(); c.applyRaw(m); best = Math.min(best, minimax(c, depth-1, a, b, true)); b = Math.min(b, best); if (b <= a) break; }
-          return best;
-        }
-      }
+      const moveKey = (m) => m.from.r * 512 + m.from.c * 64 + m.to.r * 8 + m.to.c + (m.promo || '');
+      const mvvLva = (m) => (m.cap ? PVAL[m.cap[1]] * 10 - PVAL[m.piece[1]] : 0) + (m.promo ? PVAL[m.promo] * 8 : 0) + (m.castle ? 60 : 0);
 
-      function bestAIMove(eng, depth) {
-        const ms = eng.legalMoves(); if (!ms.length) return null;
-        const max = eng.turn === 'w';
-        let best = ms[0], bestSc = max ? -Infinity : Infinity;
-        ms.sort(() => Math.random() - 0.5);
-        for (const m of ms) {
-          const c = eng.clone(); c.applyRaw(m);
-          const sc = minimax(c, depth - 1, -Infinity, Infinity, !max);
-          if ((max && sc > bestSc) || (!max && sc < bestSc)) { bestSc = sc; best = m; }
+      function bestAIMove(eng, depth, customStyle = null) {
+        const ms = eng.legalMoves();
+        if (!ms.length) return null;
+        if (ms.length === 1) return ms[0];
+        const maxDepth = Math.max(1, Math.min(6, depth));
+        const timeEl = document.getElementById('ai-time');
+        const deadline = performance.now() + (timeEl ? Number(timeEl.value) : 750);
+        const style = customStyle || document.getElementById('ai-style').value;
+        const sign = eng.turn === 'w' ? 1 : -1;
+        const tt = new Map();
+        const killers = Array.from({ length: 16 }, () => []);
+        const history = new Map();
+        let best = ms[0];
+        let nodes = 0;
+
+        function checkTime() {
+          if ((++nodes & 1023) === 0 && performance.now() > deadline) throw 'timeout';
+        }
+
+        function scoreMove(m, ply, ttKey) {
+          const mk = moveKey(m);
+          if (mk === ttKey) return 1000000;
+          if (m.cap || m.promo) return 500000 + mvvLva(m);
+          if (killers[ply]?.[0] === mk) return 400000;
+          if (killers[ply]?.[1] === mk) return 350000;
+          return (history.get(mk) || 0) + (m.castle ? 200 : 0);
+        }
+
+        function quiescence(e, a, b, sgn, qd) {
+          checkTime();
+          const stand = evalEng(e) * sgn;
+          if (stand >= b) return b;
+          if (a < stand) a = stand;
+          if (qd <= 0) return a;
+          const caps = e.legalMoves().filter(m => m.cap || m.promo);
+          caps.sort((x, y) => mvvLva(y) - mvvLva(x));
+          for (const m of caps) {
+            const c = e.clone(); c.applyRaw(m);
+            const v = -quiescence(c, -b, -a, -sgn, qd - 1);
+            if (v >= b) return b;
+            if (v > a) a = v;
+          }
+          return a;
+        }
+
+        function search(e, d, a, b, sgn, ply) {
+          checkTime();
+          const aOrig = a;
+          const key = e.toFen().split(' ').slice(0, 4).join(' ');
+          const entry = tt.get(key);
+          if (entry && entry.d >= d) {
+            if (entry.flag === 0) return entry.v;
+            if (entry.flag === 1) a = Math.max(a, entry.v);
+            else if (entry.flag === 2) b = Math.min(b, entry.v);
+            if (a >= b) return entry.v;
+          }
+          const moves = e.legalMoves();
+          if (!moves.length) return e.inCheck() ? -100000 + ply : 0;
+          if (d <= 0) return quiescence(e, a, b, sgn, 4);
+          const ttKey = entry?.mk || null;
+          moves.sort((x, y) => scoreMove(y, ply, ttKey) - scoreMove(x, ply, ttKey));
+          let bestVal = -Infinity, bestMk = moveKey(moves[0]);
+          for (const m of moves) {
+            const c = e.clone(); c.applyRaw(m);
+            const v = -search(c, d - 1, -b, -a, -sgn, ply + 1);
+            if (v > bestVal) { bestVal = v; bestMk = moveKey(m); }
+            if (v > a) a = v;
+            if (a >= b) {
+              if (!m.cap && !m.promo) {
+                const k = killers[ply];
+                if (k && k[0] !== bestMk) { k[1] = k[0]; k[0] = bestMk; }
+                history.set(bestMk, (history.get(bestMk) || 0) + d * d);
+              }
+              break;
+            }
+          }
+          const flag = bestVal <= aOrig ? 2 : bestVal >= b ? 1 : 0;
+          if (tt.size > 60000) tt.clear();
+          tt.set(key, { d, v: bestVal, flag, mk: bestMk });
+          return bestVal;
+        }
+
+        for (let d = 1; d <= maxDepth; d++) {
+          let candidate = best, score = -Infinity;
+          try {
+            const bestMk = moveKey(best);
+            ms.sort((x, y) => scoreMove(y, 0, bestMk) - scoreMove(x, 0, bestMk));
+            for (const m of ms) {
+              const c = eng.clone(); c.applyRaw(m);
+              let v = -search(c, d - 1, -Infinity, Infinity, -sign, 1);
+              if (style === 'attack' && c.inCheck()) v += 18;
+              if (style === 'defense' && m.piece[1] === 'K' && m.castle) v += 25;
+              if (v > score) { score = v; candidate = m; }
+            }
+            best = candidate;
+          } catch (e) {
+            if (e !== 'timeout') throw e;
+            break;
+          }
         }
         return best;
       }
-
       // ============================================================
       // 5. LIVRO DE ABERTURAS (20 ABERTURAS CORRETAS + ECO)
       // ============================================================
       const OPENINGS = [
+{"eco": "C60", "name": "Ruy López", "san": "", "desc": "Sequência inicial para estudo.", "uci": ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5"]},
+{"eco": "C30", "name": "Gambito do Rei", "san": "", "desc": "Sequência inicial para estudo.", "uci": ["e2e4", "e7e5", "f2f4"]},
+{"eco": "D06", "name": "Gambito da Dama", "san": "", "desc": "Sequência inicial para estudo.", "uci": ["d2d4", "d7d5", "c2c4"]},
+{"eco": "E60", "name": "Defesa Índia do Rei", "san": "", "desc": "Sequência inicial para estudo.", "uci": ["d2d4", "g8f6", "c2c4", "g7g6", "b1c3", "f8g7"]},
+{"eco": "D00", "name": "Gambito Blackmar-Diemer", "san": "", "desc": "Sequência inicial para estudo.", "uci": ["d2d4", "d7d5", "e2e4", "d5e4", "b1c3", "g8f6", "f2f3"]},
+{"eco": "A04", "name": "Abertura Réti", "san": "", "desc": "Sequência inicial para estudo.", "uci": ["g1f3"]},
+{"eco": "A00", "name": "Abertura Bird", "san": "", "desc": "Sequência inicial para estudo.", "uci": ["f2f4"]},
+{"eco": "B07", "name": "Defesa Pirc", "san": "", "desc": "Sequência inicial para estudo.", "uci": ["e2e4", "d7d6", "d2d4", "g8f6", "b1c3", "g7g6"]},
+{"eco": "B02", "name": "Defesa Alekhine", "san": "", "desc": "Sequência inicial para estudo.", "uci": ["e2e4", "g8f6"]},
+{"eco": "B01", "name": "Defesa Escandinava", "san": "", "desc": "Sequência inicial para estudo.", "uci": ["e2e4", "d7d5"]},
+{"eco": "C45", "name": "Escocesa", "san": "", "desc": "Sequência inicial para estudo.", "uci": ["e2e4", "e7e5", "g1f3", "b8c6", "d2d4"]},
+{"eco": "C42", "name": "Petrov", "san": "", "desc": "Sequência inicial para estudo.", "uci": ["e2e4", "e7e5", "g1f3", "g8f6"]},
 {eco:"B20",name:"Defesa Siciliana",san:"",desc:"Sequência inicial para estudo.",uci:["e2e4", "c7c5"]},
 {eco:"B90",name:"Siciliana Najdorf",san:"",desc:"Sequência inicial para estudo.",uci:["e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "a7a6"]},
 {eco:"C00",name:"Defesa Francesa",san:"",desc:"Sequência inicial para estudo.",uci:["e2e4", "e7e6", "d2d4", "d7d5"]},
@@ -1143,24 +1429,7 @@
       // ============================================================
       // 6. PUZZLES DE MATE EM 1, 2 E 3 (5 EM CADA CATEGORIA)
       // ============================================================
-      const PUZZLES = {
-        m1: [
-          { title:'Mate do Pastor', fen:'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', sol:['h5f7'] },
-          { title:'Mate do Corredor', fen:'6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', sol:['a1a8'] },
-          { title:'Dama e Torre', fen:'6k1/5ppp/8/8/8/8/5PPP/4Q1K1 w - - 0 1', sol:['e1e8'] },
-          { title:'Mate de Cavalo', fen:'5rk1/5ppp/8/8/8/5N2/5PPP/3Q2K1 w - - 0 1', sol:['d1d8'] },
-          { title:'Mate na Diagonal', fen:'r1bqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2', sol:['d8h4'] }
-        ],
-        m2: [
-          {title:'Dama e Rei I',fen:'8/5K2/8/7k/8/8/5Q2/8 w - - 0 1',mate:2},
-          {title:'Dama e Rei II',fen:'8/4Q3/8/8/8/8/1K6/3k4 w - - 0 1',mate:2},
-          {title:'Dama e Rei III',fen:'8/8/8/8/3Q4/7k/8/4K3 w - - 0 1',mate:2}
-        ],
-        m3: [
-          {title:'Rede de mate I',fen:'3Q4/8/k7/3K4/8/8/8/8 w - - 0 1',mate:3},
-          {title:'Rede de mate II',fen:'1k6/8/4Q3/3K4/8/8/8/8 w - - 0 1',mate:3}
-        ]
-      };
+      const PUZZLES = {"m1": [{"title": "Mate em 1 · Dama · Estudo 1", "fen": "4k3/8/4K3/3Q4/8/8/8/8 w - - 0 1", "mate": 1, "slider": "Q"}, {"title": "Mate em 1 · Dama · Estudo 2", "fen": "1q6/8/8/8/8/2k5/K7/8 b - - 0 1", "mate": 1, "slider": "Q"}, {"title": "Mate em 1 · Dama · Estudo 3", "fen": "5Q2/8/8/8/8/1K6/8/k7 w - - 0 1", "mate": 1, "slider": "Q"}, {"title": "Mate em 1 · Dama · Estudo 4", "fen": "8/8/8/8/8/8/2k1q3/K7 b - - 0 1", "mate": 1, "slider": "Q"}, {"title": "Mate em 1 · Dama · Estudo 5", "fen": "1k6/8/1K6/8/8/8/Q7/8 w - - 0 1", "mate": 1, "slider": "Q"}, {"title": "Mate em 1 · Dama · Estudo 6", "fen": "8/6q1/8/8/8/5k2/8/5K2 b - - 0 1", "mate": 1, "slider": "Q"}, {"title": "Mate em 1 · Dama · Estudo 7", "fen": "8/6Q1/8/8/8/5K2/8/7k w - - 0 1", "mate": 1, "slider": "Q"}, {"title": "Mate em 1 · Dama · Estudo 8", "fen": "8/8/2q2k1K/8/8/8/8/8 b - - 0 1", "mate": 1, "slider": "Q"}, {"title": "Torre · Mate em 1 · 1", "fen": "2k5/8/2K4R/8/8/8/8/8 w - - 0 1", "mate": 1, "slider": "R"}, {"title": "Torre · Mate em 1 · 2", "fen": "K1k5/8/8/8/8/8/8/4r3 b - - 0 1", "mate": 1, "slider": "R"}, {"title": "Torre · Mate em 1 · 3", "fen": "8/8/8/8/8/6K1/R7/7k w - - 0 1", "mate": 1, "slider": "R"}, {"title": "Torre · Mate em 1 · 4", "fen": "8/8/8/8/5k1K/8/8/2r5 b - - 0 1", "mate": 1, "slider": "R"}, {"title": "Torre · Mate em 1 · 5", "fen": "8/k1K5/8/8/8/4R3/8/8 w - - 0 1", "mate": 1, "slider": "R"}, {"title": "Torre · Mate em 1 · 6", "fen": "8/1r6/8/8/8/4k3/8/4K3 b - - 0 1", "mate": 1, "slider": "R"}], "m2": [{"title": "Mate em 2 · Dama · Estudo 1", "fen": "8/8/3Q4/8/5K2/8/8/7k w - - 0 1", "mate": 2, "slider": "Q"}, {"title": "Mate em 2 · Dama · Estudo 2", "fen": "2q2k2/8/7K/8/8/8/8/8 b - - 0 1", "mate": 2, "slider": "Q"}, {"title": "Mate em 2 · Dama · Estudo 3", "fen": "2k5/8/8/2K5/8/1Q6/8/8 w - - 0 1", "mate": 2, "slider": "Q"}, {"title": "Mate em 2 · Dama · Estudo 4", "fen": "2k5/8/K7/8/3q4/8/8/8 b - - 0 1", "mate": 2, "slider": "Q"}, {"title": "Mate em 2 · Dama · Estudo 5", "fen": "4k3/8/8/3Q2K1/8/8/8/8 w - - 0 1", "mate": 2, "slider": "Q"}, {"title": "Mate em 2 · Dama · Estudo 6", "fen": "8/6q1/K7/8/1k6/8/8/8 b - - 0 1", "mate": 2, "slider": "Q"}, {"title": "Mate em 2 · Dama · Estudo 7", "fen": "6k1/8/8/5K2/8/7Q/8/8 w - - 0 1", "mate": 2, "slider": "Q"}, {"title": "Mate em 2 · Dama · Estudo 8", "fen": "6K1/4k3/8/8/8/8/7q/8 b - - 0 1", "mate": 2, "slider": "Q"}, {"title": "Torre · Mate em 2 · 1", "fen": "R7/8/8/8/8/K7/8/1k6 w - - 0 1", "mate": 2, "slider": "R"}, {"title": "Torre · Mate em 2 · 2", "fen": "8/8/3r4/8/k7/8/8/K7 b - - 0 1", "mate": 2, "slider": "R"}, {"title": "Torre · Mate em 2 · 3", "fen": "5R2/8/8/8/1K6/8/8/k7 w - - 0 1", "mate": 2, "slider": "R"}, {"title": "Torre · Mate em 2 · 4", "fen": "8/8/6r1/8/1k6/8/8/K7 b - - 0 1", "mate": 2, "slider": "R"}, {"title": "Torre · Mate em 2 · 5", "fen": "8/8/8/7R/8/2K5/8/1k6 w - - 0 1", "mate": 2, "slider": "R"}, {"title": "Torre · Mate em 2 · 6", "fen": "1r6/7K/4k3/8/8/8/8/8 b - - 0 1", "mate": 2, "slider": "R"}], "m3": [{"title": "Mate em 3 · Dama · Estudo 1", "fen": "8/8/8/6Q1/8/8/1k1K4/8 w - - 0 1", "mate": 3, "slider": "Q"}, {"title": "Mate em 3 · Dama · Estudo 2", "fen": "8/8/8/3k4/8/8/q7/5K2 b - - 0 1", "mate": 3, "slider": "Q"}, {"title": "Mate em 3 · Dama · Estudo 3", "fen": "1Q6/8/8/8/8/8/k7/4K3 w - - 0 1", "mate": 3, "slider": "Q"}, {"title": "Mate em 3 · Dama · Estudo 4", "fen": "3K4/8/8/1k6/8/8/5q2/8 b - - 0 1", "mate": 3, "slider": "Q"}, {"title": "Mate em 3 · Dama · Estudo 5", "fen": "8/4k3/2K5/1Q6/8/8/8/8 w - - 0 1", "mate": 3, "slider": "Q"}, {"title": "Mate em 3 · Dama · Estudo 6", "fen": "8/4K3/6k1/8/8/8/3q4/8 b - - 0 1", "mate": 3, "slider": "Q"}, {"title": "Mate em 3 · Dama · Estudo 7", "fen": "8/8/8/2Q5/2K5/8/2k5/8 w - - 0 1", "mate": 3, "slider": "Q"}, {"title": "Mate em 3 · Dama · Estudo 8", "fen": "8/8/8/8/2k5/8/K7/2q5 b - - 0 1", "mate": 3, "slider": "Q"}, {"title": "Torre · Mate em 3 · 1", "fen": "3k4/8/8/3K4/8/8/7R/8 w - - 0 1", "mate": 3, "slider": "R"}, {"title": "Torre · Mate em 3 · 2", "fen": "8/K2k4/8/8/8/3r4/8/8 b - - 0 1", "mate": 3, "slider": "R"}, {"title": "Torre · Mate em 3 · 3", "fen": "2k5/8/8/2K3R1/8/8/8/8 w - - 0 1", "mate": 3, "slider": "R"}, {"title": "Torre · Mate em 3 · 4", "fen": "8/8/8/4k2K/8/8/2r5/8 b - - 0 1", "mate": 3, "slider": "R"}, {"title": "Torre · Mate em 3 · 5", "fen": "5k2/8/8/6K1/8/6R1/8/8 w - - 0 1", "mate": 3, "slider": "R"}, {"title": "Torre · Mate em 3 · 6", "fen": "8/8/8/8/1k2r3/8/8/1K6 b - - 0 1", "mate": 3, "slider": "R"}], "m4": [{"title": "Torre · Mate em 4 · 1", "fen": "7k/3R4/8/8/5K2/8/8/8 w - - 0 1", "mate": 4, "slider": "R"}, {"title": "Torre · Mate em 4 · 2", "fen": "8/8/8/8/5k2/1r6/8/5K2 b - - 0 1", "mate": 4, "slider": "R"}], "m5": [{"title": "Torre · Mate em 5 · 1", "fen": "8/8/8/8/5K2/8/4R3/1k6 w - - 0 1", "mate": 5, "slider": "R"}, {"title": "Torre · Mate em 5 · 2", "fen": "8/8/8/8/8/r7/8/1K2k3 b - - 0 1", "mate": 5, "slider": "R"}]};
 
       // ============================================================
       // 7. ESTADO GLOBAL & REFERÊNCIAS DOM
@@ -1178,11 +1447,48 @@
       let lastMove = null;
       let hintSq = null;
       let aiBusy = false;
+      let premove = null, marks = [], arrowStart = null, arrowPreview = null, arrowTool = false;
+      const sameSq = (a,b) => a && b && a.r===b.r && a.c===b.c;
+      function toggleMark(a,b) {
+        const i=marks.findIndex(m=>sameSq(m.from,a)&&sameSq(m.to,b));
+        if(i>=0) marks.splice(i,1); else marks.push({from:a,to:b});
+      }
+      function drawAnnotations() {
+        const layer=document.getElementById('annotation-layer'); if(!layer)return;
+        const items=[...marks]; if(arrowPreview)items.push(arrowPreview);
+        if(premove)items.push({...premove,pre:true});
+        const center=p=>{const v=rcVis(p.r,p.c);return [v.vc*100+50,v.vr*100+50];};
+        layer.innerHTML=items.map(m=>{
+          const [x,y]=center(m.from),[u,v]=center(m.to), color=m.pre?'#e74c3c':'#16a34a';
+          if(x===u&&y===v)return `<circle cx="${x}" cy="${y}" r="37" fill="none" stroke="${color}" stroke-width="12" opacity=".8"/>`;
+          const angle=Math.atan2(v-y,u-x),dx=Math.cos(angle),dy=Math.sin(angle),ex=u-dx*14,ey=v-dy*14;
+          const bx=ex-dx*35,by=ey-dy*35;
+          return `<g opacity=".82"><line x1="${x}" y1="${y}" x2="${bx}" y2="${by}" stroke="${color}" stroke-width="20" stroke-linecap="round"/><polygon points="${ex+dx*12},${ey+dy*12} ${bx-dy*26},${by+dx*26} ${bx+dy*26},${by-dx*26}" fill="${color}"/></g>`;
+        }).join('');
+      }
+      function clearPlans(){premove=null;arrowStart=null;arrowPreview=null;marks=[];drawAnnotations();}
+      function canQueue(){return gameMode==='hva' && aiBusy && !paused && !flagWinner && viewPly===engine.history.length;}
+      function queueClick(r,c){
+        const p=engine.board[r][c], human=document.getElementById('ai-color').value;
+        if(p&&p[0]===human){selected={r,c};legalSel=[];renderGrid();return;}
+        if(selected && engine.board[selected.r][selected.c]?.[0]===human){
+          if(sameSq(selected,{r,c})){selected=null;return;}
+          premove={from:{...selected},to:{r,c},piece:engine.board[selected.r][selected.c]};
+          selected=null;legalSel=[];drawAnnotations();toast('Pré-lance preparado.','ok');
+        }
+      }
+      function executePremove(){
+        if(!premove||gameMode!=='hva'||aiBusy||paused||flagWinner||engine.turn!==document.getElementById('ai-color').value)return;
+        const q=premove;premove=null;drawAnnotations();
+        const m=engine.legalMoves().find(m=>sameSq(m.from,q.from)&&sameSq(m.to,q.to)&&(!m.promo||m.promo==='Q'));
+        if(m&&engine.board[q.from.r][q.from.c]===q.piece)commitMove(m);
+        else toast('Pré-lance cancelado: lance ilegal.','warn');
+      }
       let clockOn = true;
       let clocks = { w:300, b:300 };
       let baseSeconds = 300, incrementSeconds = 0, clockStarted = false, flagWinner = null, clockStamp = 0;
       let aiGeneration = 0, paused = false;
-      const timedModes = () => ['hvh','hva','online','tournament'].includes(gameMode);
+      const timedModes = () => ['hvh','hva','ava','online','tournament'].includes(gameMode);
       function settleClock() {
         const now = performance.now();
         if (clockStarted && clockOn && !paused && timedModes() && !flagWinner) {
@@ -1230,6 +1536,17 @@
       }
 
       // ============================================================
+      const arrowBtn=document.getElementById('arrow-tool');
+      arrowBtn.onclick=()=>{arrowTool=!arrowTool;arrowStart=null;arrowBtn.textContent='Desenhar setas: '+(arrowTool?'ON':'OFF');arrowBtn.setAttribute('aria-pressed',String(arrowTool));};
+      document.getElementById('clear-marks').onclick=()=>{marks=[];arrowStart=null;arrowPreview=null;drawAnnotations();};
+      document.getElementById('cancel-premove').onclick=()=>{premove=null;selected=null;legalSel=[];renderGrid();drawAnnotations();};
+      function pointSquare(e){const b=stage.getBoundingClientRect(),vc=Math.floor((e.clientX-b.left)*8/b.width),vr=Math.floor((e.clientY-b.top)*8/b.height);if(vc<0||vc>7||vr<0||vr>7)return null;return {r:flipped?7-vr:vr,c:flipped?7-vc:vc};}
+      let rightFrom=null;
+      stage.addEventListener('contextmenu',e=>e.preventDefault());
+      stage.addEventListener('pointerdown',e=>{if(e.button!==2)return;e.preventDefault();rightFrom=pointSquare(e);if(rightFrom){stage.setPointerCapture(e.pointerId);arrowPreview={from:rightFrom,to:rightFrom};drawAnnotations();}});
+      stage.addEventListener('pointermove',e=>{if(!rightFrom)return;const to=pointSquare(e);if(to){arrowPreview={from:rightFrom,to};drawAnnotations();}});
+      stage.addEventListener('pointerup',e=>{if(!rightFrom)return;const to=pointSquare(e);if(to)toggleMark(rightFrom,to);rightFrom=null;arrowPreview=null;drawAnnotations();});
+      stage.addEventListener('pointercancel',()=>{rightFrom=null;arrowPreview=null;drawAnnotations();});
       // 8. RENDERIZAÇÃO VETORIAL
       // ============================================================
       function rcVis(r, c) { return flipped ? { vr:7-r, vc:7-c } : { vr:r, vc:c }; }
@@ -1252,7 +1569,12 @@
           if (vr === 7) { const s = document.createElement('span'); s.className='coord-file'; s.textContent=FILES[c]; sq.appendChild(s); }
           const lm = legalSel.find(m => m.to.r===r && m.to.c===c);
           if (lm) { const d = document.createElement('div'); d.className = lm.cap ? 'capture-ring' : 'move-dot'; sq.appendChild(d); }
-          sq.addEventListener('click', () => onSquareClick(r, c));
+          sq.addEventListener('click', () => {
+            if(arrowTool){const p={r,c};if(!arrowStart){arrowStart=p;toast('Escolha a casa de destino da seta.','info');}else{toggleMark(arrowStart,p);arrowStart=null;drawAnnotations();}return;}
+            if(canQueue()){queueClick(r,c);return;}
+            if(premove){premove=null;drawAnnotations();}
+            onSquareClick(r,c);
+          });
           grid.appendChild(sq);
         }
       }
@@ -1298,29 +1620,62 @@
       }
 
       let analyzedKey='';
-      function analyzeFinished() {
-        if(!['hvh','hva','tournament'].includes(gameMode)) return;
-        const st=engine.status(); if(!flagWinner && !['mate','stale'].includes(st.state)) return;
-        const key=engine.snapshots.join('|')+flagWinner; if(key===analyzedKey)return; analyzedKey=key;
-        if(gameMode==='tournament' && tournament?.playing) finishTournament(flagWinner || st.winner || 'b');
-        const panel=document.getElementById('analysis-panel');panel.hidden=false;
+      let analysisRows=[];
+      function drawAnalysisRows(){
         const list=document.getElementById('analysis-moves');list.innerHTML='';
-        const stats={w:[],b:[]};
+        const graph=document.getElementById('analysis-graph');graph.innerHTML='';
+        const filter=document.getElementById('only-errors').checked;
+        analysisRows.forEach((r,i)=>{
+          const btn=document.createElement('button');btn.className='extra-btn';btn.style.cssText='flex:1;min-width:9px;height:100%;position:relative;padding:0;border:0;background:transparent';
+          btn.title=(i+1)+' · '+r.san+' · '+r.quality;
+          const bar=document.createElement('span');const pct=Math.max(2,Math.min(98,50+45*Math.tanh(r.score/400)));
+          bar.style.cssText='position:absolute;bottom:0;left:0;right:0;background:#e2e8f0;border:1px solid #64748b;height:'+pct+'%';btn.appendChild(bar);btn.onclick=()=>jumpToPly(i+1);graph.appendChild(btn);
+          if(filter&&r.loss<120)return;
+          const row=document.createElement('button');row.style.cssText='display:block;text-align:left;width:100%;padding:6px;border-bottom:1px solid #64748b';
+          row.textContent=(Math.floor(i/2)+1)+(r.side==='w'?'. ':'... ')+r.san+' · '+r.quality+' · perda '+(r.loss/100).toFixed(2)+' · alternativa '+r.bestSan;
+          row.onclick=()=>jumpToPly(i+1);list.appendChild(row);
+        });
+      }
+      document.getElementById('only-errors').onchange=drawAnalysisRows;
+      document.getElementById('save-pgn').onclick=()=>{
+        const text=engine.history.map((h,i)=>(i%2===0?Math.floor(i/2+1)+'. ':'')+h.san).join(' ');
+        const blob=new Blob([text],{type:'application/x-chess-pgn'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='partida.pgn';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      };
+      function analyzeFinished() {
+        if(!['hvh','hva','ava','tournament'].includes(gameMode)) return;
+        const st=engine.status(); if(!flagWinner && !['mate','stale'].includes(st.state)) return;
+        const key=engine.snapshots.join('|')+flagWinner;if(key===analyzedKey)return; analyzedKey=key;
+        if(gameMode==='tournament' && tournament?.playing) finishTournament(flagWinner || st.winner || 'draw');
+        const panel=document.getElementById('analysis-panel');panel.hidden=false;
+        const stats={w:[],b:[]};analysisRows=[];
         for(let i=0;i<engine.history.length;i++) {
-          const h=engine.history[i], before=new ChessEngine(h.prevFen), after=new ChessEngine(h.fen), side=before.turn, sign=side==='w'?1:-1;
-          const moves=before.legalMoves();let best=-Infinity;
-          for(const m of moves){const c=before.clone();c.applyRaw(m);let v=evalEng(c)*sign;const status=c.status();if(status.state==='mate')v=99999;best=Math.max(best,v);}
-          const status=after.status();const actual=status.state==='mate'?99999:evalEng(after)*sign;
-          const loss=Math.max(0,best-actual), quality=loss>=250?'Capivarada':loss>=120?'Erro':loss>=60?'Imprecisão':loss<=10?'Melhor lance':'Bom lance';
-          if(loss<=10 && h.move && PVAL[h.move.piece[1]]>=320) {
-            const dest=h.move.to, opp=side==='w'?'b':'w';
-            if(after.isAttacked(dest.r,dest.c,opp)) quality='Possível brilhante (sacrifício aparente)';
+          const h=engine.history[i],before=new ChessEngine(h.prevFen),after=new ChessEngine(h.fen),side=before.turn,sign=side==='w'?1:-1;
+          let best=-Infinity,bestMove=null;
+          for(const m of before.legalMoves()){
+            const c=before.clone();c.applyRaw(m);
+            const replies=c.legalMoves();let v;
+            if(!replies.length)v=c.inCheck()?99999:0;
+            else {v=Infinity;for(const reply of replies){const d=c.clone();d.applyRaw(reply);let val=evalEng(d)*sign; if(val<v)v=val;}}
+            if(v>best){best=v;bestMove=m;}
           }
+          const actualMove=h.move;
+          const same=(m,n)=>m&&n&&m.from.r===n.from.r&&m.from.c===n.from.c&&m.to.r===n.to.r&&m.to.c===n.to.c&&m.promo===n.promo;
+          // Evaluate the played move at the same depth as the alternatives.
+          let actual=best;
+          if(!same(actualMove,bestMove)){
+            const c=before.clone();c.applyRaw(actualMove);const replies=c.legalMoves();
+            if(!replies.length)actual=c.inCheck()?99999:0;
+            else {actual=Infinity;for(const reply of replies){const d=c.clone();d.applyRaw(reply);actual=Math.min(actual,evalEng(d)*sign);}}
+          }
+          const loss=Math.max(0,best-actual),quality=loss>=250?'Capivarada':loss>=120?'Erro':loss>=60?'Imprecisão':loss<=10?'Melhor lance':'Bom lance';
+          const bestSan=bestMove?before.move(bestMove).san:'—';
           stats[side].push(Math.max(0,100-loss/3));
-          const row=document.createElement('div');row.style.padding='5px';row.textContent=(i+1)+'. '+h.san+' · '+quality+' · perda '+(loss/100).toFixed(2);list.appendChild(row);
+          analysisRows.push({san:h.san,side,loss,quality,bestSan,score:evalEng(after)});
         }
         const avg=a=>a.length?(a.reduce((x,y)=>x+y,0)/a.length).toFixed(1)+'%':'N/D';
         document.getElementById('analysis-summary').textContent='Precisão estimada: Brancas '+avg(stats.w)+' | Pretas '+avg(stats.b);
+        drawAnalysisRows();
+        try{const k='vetorial5-stats';const v=JSON.parse(localStorage.getItem(k)||'{"games":0,"losses":0,"blunders":0}');v.games++;v.blunders+=analysisRows.filter(r=>r.loss>=250).length;localStorage.setItem(k,JSON.stringify(v));}catch(e){}
       }
       function updateEval() {
         const panel=document.getElementById('eval-panel');
@@ -1336,11 +1691,14 @@
       }
       document.getElementById('show-eval').onchange=updateEval;
       function refreshUI(animMove = null) {
+        recordProfile8();
+        updateOpening6();
         renderGrid();
         renderPieces(animMove);
         if (hintSq) renderArrow(hintSq.from, hintSq.to, 'rgba(16,185,129,0.85)');
         else if (lastMove) renderArrow(lastMove.from, lastMove.to);
         else arrowLayer.innerHTML = '';
+        drawAnnotations();
         updateStatus();
         updateHistoryUI();
         updateMaterial();
@@ -1400,6 +1758,7 @@
       }
 
       function jumpToPly(ply) {
+        clearPlans();
         if (ply < 0 || ply >= engine.snapshots.length) return;
         viewPly = ply;
         const savedH = engine.history, savedS = engine.snapshots;
@@ -1436,7 +1795,8 @@
       // 9. INTERAÇÃO & EXECUÇÃO DE LANCES
       // ============================================================
       function onSquareClick(r, c) {
-        if (aiBusy || paused || (flagWinner && timedModes())) return;
+        if(viewPly!==engine.history.length){toast("Volte ao fim do histórico para jogar.","warn");return;}
+        if (aiBusy || paused || gameMode === 'ava' || (flagWinner && timedModes())) return;
         if (gameMode === 'free' && freeTool !== 'move') {
           engine.board[r][c] = freeTool === 'erase' ? null : freeTool;
           refreshUI(); return;
@@ -1465,16 +1825,48 @@
         }
       }
 
-      let puzzleLeft=0, puzzleAttacker='w', puzzleToken=0;
-      function forceMate(e,plies,att) {
-        const ms=e.legalMoves();
-        if(!ms.length) return e.inCheck() && e.turn!==att;
-        if(plies<=0) return false;
-        if(e.turn===att) return ms.some(m=>{const c=e.clone();c.applyRaw(m);return c.inCheck() && forceMate(c,plies-1,att);});
-        return ms.every(m=>{const c=e.clone();c.applyRaw(m);return forceMate(c,plies-1,att);});
+      let puzzleSlider="Q";
+      let puzzleLeft=0, puzzleAttacker='w', puzzleToken=0, puzzleBusy=false, puzzleDone=false;
+      const puzzleMemo=new Map();
+      const pdist=(a,b)=>Math.max(Math.abs(a%8-b%8),Math.abs((a>>3)-(b>>3)));
+      function pqueen(q,t,k) {
+        const dx=t%8-q%8,dy=(t>>3)-(q>>3);
+        if((puzzleSlider==="R"&&dx&&dy)||(!dx&&!dy)||(dx&&dy&&Math.abs(dx)!==Math.abs(dy)))return false;
+        const d=Math.sign(dx)+8*Math.sign(dy);
+        for(let i=q+d;i!==t;i+=d)if(i===k)return false;
+        return true;
       }
-      function puzzleWinningMove(e,remaining) {
-        return e.legalMoves().find(m=>{const c=e.clone();c.applyRaw(m);return c.inCheck() && forceMate(c,2*remaining-2,e.turn);});
+      function pMoves([k,q,d,t]) {
+        const a=[];
+        if(!t){for(let j=0;j<64;j++){
+          if(pdist(k,j)===1&&j!==q&&pdist(j,d)>1)a.push([j,q,d,1]);
+          if(j!==d&&j!==k&&pqueen(q,j,k))a.push([k,j,d,1]);
+        }}else for(let j=0;j<64;j++)if(pdist(d,j)===1&&pdist(k,j)>1&&(j===q||!pqueen(q,j,k)))a.push([k,j===q?64:q,j,0]);
+        return a;
+      }
+      function pWin(s,n) {
+        if(s[1]===64)return false;
+        const id=s.join(',')+','+n;if(puzzleMemo.has(id))return puzzleMemo.get(id);
+        const ms=pMoves(s);let v;
+        if(!ms.length)v=s[3]===1&&pqueen(s[1],s[2],s[0]);
+        else if(n<=0)v=false;
+        else if(s[3]===0)v=ms.some(x=>pWin(x,n-1));
+        else v=ms.every(x=>pWin(x,n-1));
+        if(puzzleMemo.size>100000)puzzleMemo.clear();puzzleMemo.set(id,v);return v;
+      }
+      function pState(e){
+        let k=-1,q=-1,d=-1;
+        for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+          const p=e.board[r][c],i=r*8+c;
+          if(p===puzzleAttacker+'K')k=i;
+          if(p===puzzleAttacker+puzzleSlider)q=i;
+          if(p===(puzzleAttacker==='w'?'b':'w')+'K')d=i;
+        }
+        return [k,q<0?64:q,d,e.turn===puzzleAttacker?0:1];
+      }
+      function pAfter(e,m){const c=e.clone();c.applyRaw(m);return pState(c);}
+      function puzzleWinningMove(e,remaining){
+        return e.legalMoves().find(m=>pWin(pAfter(e,m),2*remaining-2));
       }
       function commitMove(m) {
         if (m.free) {
@@ -1485,10 +1877,11 @@
         }
         // Validação de Puzzle
         if (gameMode === 'puzzles') {
+          if(puzzleBusy || puzzleDone)return;
           const puz = PUZZLES[pCat][pIdx];
           const uci = engine.rcToAlg(m.from.r,m.from.c) + engine.rcToAlg(m.to.r,m.to.c) + (m.promo?m.promo.toLowerCase():'');
           let correct;
-          if(puz.mate) {const c=engine.clone();c.applyRaw(m);correct=c.inCheck() && forceMate(c,2*puzzleLeft-2,puzzleAttacker);}
+          if(puz.mate) {correct=pWin(pAfter(engine,m),2*puzzleLeft-2);}
           else correct=uci===puz.sol[pStep];
           if (!correct) {
             stage.classList.add('board-shake'); setTimeout(() => stage.classList.remove('board-shake'), 360);
@@ -1516,49 +1909,221 @@
         }
         if (gameMode === 'puzzles') {
           const puz = PUZZLES[pCat][pIdx];
-          if(puz.mate) {
-            puzzleLeft--;
-            if(st.state==='mate') {document.getElementById('puz-feedback').textContent='Puzzle resolvido!';return;}
-            const token=puzzleToken;
-            setTimeout(()=>{
-              if(token!==puzzleToken || gameMode!=='puzzles')return;
-              const reply=engine.legalMoves().find(x=>{const c=engine.clone();c.applyRaw(x);return forceMate(c,2*puzzleLeft-1,puzzleAttacker);});
-              if(reply){const r=engine.move(reply);lastMove=r.move;refreshUI(r.move);}
-            },350);return;
+          puzzleLeft--;
+          if(st.state==='mate') {
+            puzzleDone=true; try {const key='vetorial4-puzzles';const done=JSON.parse(localStorage.getItem(key)||'[]');const id=pCat+':'+pIdx;if(!done.includes(id)){done.push(id);localStorage.setItem(key,JSON.stringify(done));}}catch(e){} document.getElementById('puz-feedback').textContent='Puzzle resolvido! Xeque-mate. Progresso: '+puzzleProgress()+'/46.';return;
           }
-          pStep++;
-          if (pStep >= puz.sol.length || st.state === 'mate') {
-            document.getElementById('puz-feedback').textContent = '✅ Excelente! Puzzle resolvido!';
-            toast('Puzzle resolvido! 🎉', 'ok');
-          } else {
-            setTimeout(() => {
-              const rep = engine.moveUci(puz.sol[pStep++]);
-              if (rep) { lastMove = rep.move; refreshUI(rep.move); }
-            }, 420);
-          }
-          return;
+          puzzleBusy=true;
+          document.getElementById('puz-feedback').textContent='Defesa calculando...';
+          const token=puzzleToken;
+          setTimeout(()=>{
+            if(token!==puzzleToken || gameMode!=='puzzles')return;
+            const replies=engine.legalMoves();
+            // Escolhe a defesa que prolonga mais o mate dentro do limite.
+            let reply=replies[0];
+            for(const m of replies){const st=pAfter(engine,m);if(!pWin(st,2*puzzleLeft-2)){reply=m;break;}}
+            if(reply){const r=engine.move(reply);lastMove=r.move;viewPly=engine.history.length;}
+            puzzleBusy=false;
+            document.getElementById('puz-feedback').textContent='Faltam '+puzzleLeft+' lance(s) para o mate.';
+            refreshUI();
+          },300);return;
         }
         if (['hva','tournament'].includes(gameMode) && (st.state==='playing'||st.state==='check') && engine.turn !== document.getElementById('ai-color').value) {
           runAI();
         }
       }
 
+      const BOT_PROFILES = {
+        lucas: {
+          id: 'lucas', name: 'Lucas "O Apressado"', shortName: 'Lucas', elo: 420, tier: 'Iniciante',
+          border: '#0ea5e9',
+          avatar: `<svg viewBox="0 0 64 64" class="w-full h-full"><rect width="64" height="64" fill="#dbeafe"/><circle cx="32" cy="26" r="13" fill="#f1c27d"/><path d="M19 24c0-10 26-10 26 0-3-6-23-6-26 0z" fill="#1e293b"/><path d="M12 58c2-14 38-14 40 0z" fill="#2563eb"/><circle cx="27" cy="26" r="2" fill="#0f172a"/><circle cx="37" cy="26" r="2" fill="#0f172a"/><path d="M27 32q5 4 10 0" stroke="#0f172a" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M17 25a15 15 0 0 1 30 0" fill="none" stroke="#0f172a" stroke-width="3"/><rect x="14" y="22" width="5" height="10" rx="2" fill="#3b82f6"/><rect x="45" y="22" width="5" height="10" rx="2" fill="#3b82f6"/></svg>`,
+          lines: {
+            start: ['Bora! Prometo tentar não entregar a Dama nos primeiros 5 lances… dessa vez.'],
+            move: ['Hmm, acho que aqui fica bom. Pelo menos parece seguro!', 'Vou jogar rápido antes que eu mude de ideia!', 'Esse peão pareceu uma boa ideia agora.'],
+            capBot: ['Opa! Essa eu vi! Já tô começando a pegar o jeito.', 'Peguei! Tô ficando perigoso, hein?'],
+            capPlayer: ['Ué?! Essa peça estava aí? Eu jurava que tinha protegido…', 'Eita, vacilei feio agora!'],
+            check: ['Calma aí, respira… para onde eu posso fugir?', 'Xeque?! De novo não!'],
+            win: ['Não acredito! Tirei print para mandar no grupo!'],
+            loss: ['Boa partida! Da próxima vez eu olho o tabuleiro todo antes de mexer.']
+          }
+        },
+        sofia: {
+          id: 'sofia', name: 'Sofia "A Cautelosa"', shortName: 'Sofia', elo: 480, tier: 'Iniciante',
+          border: '#10b981',
+          avatar: `<svg viewBox="0 0 64 64" class="w-full h-full"><rect width="64" height="64" fill="#d1fae5"/><circle cx="32" cy="26" r="13" fill="#f5cfa0"/><path d="M17 28c0-15 30-15 30 0 2 8-2 13-5 15 0-8-2-15-10-15s-10 7-10 15c-3-2-7-7-5-15z" fill="#451a03"/><path d="M12 58c2-14 38-14 40 0z" fill="#059669"/><circle cx="26" cy="26" r="4.5" fill="none" stroke="#0f172a" stroke-width="1.8"/><circle cx="38" cy="26" r="4.5" fill="none" stroke="#0f172a" stroke-width="1.8"/><line x1="30.5" y1="26" x2="33.5" y2="26" stroke="#0f172a" stroke-width="1.8"/><circle cx="26" cy="26" r="1.5" fill="#0f172a"/><circle cx="38" cy="26" r="1.5" fill="#0f172a"/><path d="M28 33q4 3 8 0" stroke="#0f172a" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>`,
+          lines: {
+            start: ['Oi! Vamos jogar com calma. Estou treinando para não deixar nenhuma peça pendurada.'],
+            move: ['Vou manter tudo defendido por enquanto…', 'Deixa eu conferir se o rei está seguro primeiro.', 'Um passo de cada vez.'],
+            capBot: ['Olha, acho que você deixou esse aqui desprotegido.', 'Obrigada pela peça! Vou tentar aproveitar.'],
+            capPlayer: ['Ah, não vi esse ataque vindo! Muito bem jogado.', 'Boa captura, preciso prestar mais atenção.'],
+            check: ['Eita, preciso resolver isso logo antes que fique pior.', 'Opa, meu rei está em perigo!'],
+            win: ['Nossa, consegui segurar até o final! Que partida tensa!'],
+            loss: ['Você joga muito bem! Aprendi bastante nessa partida.']
+          }
+        },
+        custom: {
+          id: 'custom', name: 'IA Ajustável', shortName: 'IA', elo: 1200, tier: 'Intermediário',
+          border: '#a855f7',
+          avatar: `<svg viewBox="0 0 64 64" class="w-full h-full"><rect width="64" height="64" fill="#1e293b"/><rect x="16" y="20" width="32" height="24" rx="8" fill="#64748b"/><line x1="32" y1="12" x2="32" y2="20" stroke="#94a3b8" stroke-width="3"/><circle cx="32" cy="10" r="4" fill="#10b981"/><circle cx="25" cy="31" r="4" fill="#38bdf8"/><circle cx="39" cy="31" r="4" fill="#38bdf8"/><rect x="24" y="38" width="16" height="3" rx="1.5" fill="#e2e8f0"/></svg>`,
+          lines: {
+            start: ['Nível configurado. Quando estiver pronto, pode jogar!'],
+            move: ['Seu lance.', 'Vamos ver sua resposta.', 'Analisando a posição…'],
+            capBot: ['Captura realizada.', 'Uma peça a menos no tabuleiro.'],
+            capPlayer: ['Boa captura!', 'Interessante troca.'],
+            check: ['Xeque! Atenção ao seu rei.', 'Pressão sobre o rei.'],
+            win: ['Boa tentativa! Que tal baixar 100 de Elo ou tentar de novo?'],
+            loss: ['Ótima vitória! Já pode subir a dificuldade para o próximo nível.']
+          }
+        }
+      };
+
+      let selectedBotId = 'lucas';
+      function getEloTier(elo) {
+        if (elo <= 600) return { label: 'Iniciante', color: '#10b981' };
+        if (elo <= 1000) return { label: 'Casual', color: '#3b82f6' };
+        if (elo <= 1400) return { label: 'Intermediário', color: '#a855f7' };
+        if (elo <= 1900) return { label: 'Avançado', color: '#f97316' };
+        return { label: 'Mestre', color: '#eab308' };
+      }
+
+      function getCurrentBot() {
+        if (selectedBotId === 'custom') {
+          const elo = Number(document.getElementById('ai-elo-slider')?.value || 1200);
+          const tier = getEloTier(elo);
+          return { ...BOT_PROFILES.custom, elo, tier: tier.label, border: tier.color, name: `IA Ajustável (Elo ${elo})` };
+        }
+        return BOT_PROFILES[selectedBotId] || BOT_PROFILES.lucas;
+      }
+
+      function updateBotUI(quoteKey = 'start') {
+        const bot = getCurrentBot();
+        document.querySelectorAll('.bot-card').forEach(card => {
+          const active = card.dataset.bot === selectedBotId;
+          card.classList.toggle('border-emerald-500', active);
+          card.classList.toggle('bg-emerald-500/10', active);
+          card.classList.toggle('border-transparent', !active);
+          card.classList.toggle('bg-white', !active);
+          card.classList.toggle('dark:bg-slate-900', !active);
+        });
+        const eloWrap = document.getElementById('custom-elo-wrap');
+        if (eloWrap) eloWrap.classList.toggle('hidden', selectedBotId !== 'custom');
+        const customBadge = document.getElementById('custom-bot-badge');
+        const customAvatar = document.getElementById('custom-bot-avatar');
+        const eloSlider = document.getElementById('ai-elo-slider');
+        const eloDisplay = document.getElementById('ai-elo-display');
+        if (eloSlider) {
+          const elo = Number(eloSlider.value);
+          const tier = getEloTier(elo);
+          if (customBadge) customBadge.textContent = `Elo ${elo}`;
+          if (customAvatar) customAvatar.style.borderColor = tier.color;
+          if (eloDisplay) eloDisplay.textContent = `${elo} • ${tier.label}`;
+        }
+        const av = document.getElementById('bot-preview-avatar');
+        const nm = document.getElementById('bot-preview-name');
+        const tr = document.getElementById('bot-preview-tier');
+        const qt = document.getElementById('bot-preview-quote');
+        if (av) { av.innerHTML = bot.avatar; av.style.borderColor = bot.border; }
+        if (nm) nm.textContent = bot.name;
+        if (tr) tr.textContent = bot.tier;
+        const pool = bot.lines[quoteKey] || bot.lines.start;
+        if (qt) qt.textContent = `"${pool[Math.floor(Math.random() * pool.length)]}"`;
+      }
+
+      document.querySelectorAll('.bot-card').forEach(card => {
+        card.addEventListener('click', () => {
+          selectedBotId = card.dataset.bot;
+          const levelEl = document.getElementById('ai-level');
+          if (selectedBotId === 'lucas' || selectedBotId === 'sofia') levelEl.value = '1';
+          updateBotUI('start');
+        });
+      });
+
+      document.getElementById('ai-elo-slider')?.addEventListener('input', () => {
+        const elo = Number(document.getElementById('ai-elo-slider').value);
+        const levelEl = document.getElementById('ai-level');
+        if (elo <= 700) levelEl.value = '1';
+        else if (elo <= 1200) levelEl.value = '2';
+        else if (elo <= 1600) levelEl.value = '3';
+        else if (elo <= 2000) levelEl.value = '4';
+        else levelEl.value = '5';
+        updateBotUI('start');
+      });
+
+      function bestMoveForElo(eng, elo, style = null) {
+        const ms = eng.legalMoves();
+        if (!ms.length) return null;
+        if (ms.length === 1) return ms[0];
+        // Beginner bots (400-500 Elo) play mostly shallow + occasional blunders/random moves
+        if (elo <= 600) {
+          const blunderChance = selectedBotId === 'lucas' ? 0.58 : (elo <= 450 ? 0.52 : 0.40);
+          if (Math.random() < blunderChance) {
+            return ms[Math.floor(Math.random() * ms.length)];
+          }
+          return bestAIMove(eng, 1, style);
+        }
+        if (elo <= 900) {
+          if (Math.random() < 0.25) return ms[Math.floor(Math.random() * ms.length)];
+          return bestAIMove(eng, 1, style);
+        }
+        const depth = elo <= 1200 ? 2 : elo <= 1600 ? 3 : elo <= 2000 ? 4 : 5;
+        return bestAIMove(eng, depth, style);
+      }
+
       function runAI() {
         aiBusy = true; updateStatus();
         const generation = ++aiGeneration;
-        const depth = parseInt(document.getElementById('ai-level').value, 10);
+        const bot = getCurrentBot();
+        const style = document.getElementById('ai-style').value;
         setTimeout(() => {
           if (generation !== aiGeneration || flagWinner || !['hva','tournament'].includes(gameMode)) return;
-          const best = bestAIMove(engine, depth);
+          const best = bestMoveForElo(engine, bot.elo, style);
           aiBusy = false;
           if (best && clockMove(engine.turn)) {
             if (best.cap) { burstFX(best.to.r, best.to.c); playSound('capture'); } else playSound('move');
             engine.move(best); viewPly = engine.history.length; lastMove = best;
+            botSpeak(best);
             const st = engine.status();
             if (st.state==='mate') playSound('mate'); else if (st.state==='check') playSound('check');
             refreshUI(best);
+            executePremove();
           } else updateStatus();
-        }, 260);
+        }, selectedBotId === 'lucas' ? 240 : 420);
+      }
+
+      let avaPaused = false;
+      let avaTimer = null;
+      function stopAVA() {
+        if (avaTimer) { clearTimeout(avaTimer); avaTimer = null; }
+        aiGeneration++;
+        aiBusy = false;
+      }
+      function runAVA() {
+        if (gameMode !== 'ava' || avaPaused || paused || flagWinner) return;
+        const st = engine.status();
+        if (st.state !== 'playing' && st.state !== 'check') return;
+        const side = engine.turn;
+        const depth = parseInt(document.getElementById(side === 'w' ? 'ava-w-level' : 'ava-b-level').value, 10);
+        const style = document.getElementById(side === 'w' ? 'ava-w-style' : 'ava-b-style').value;
+        const delay = parseInt(document.getElementById('ava-delay').value, 10);
+        aiBusy = true; updateStatus();
+        const generation = ++aiGeneration;
+        avaTimer = setTimeout(() => {
+          if (generation !== aiGeneration || avaPaused || paused || flagWinner || gameMode !== 'ava') {
+            aiBusy = false; updateStatus(); return;
+          }
+          const best = bestAIMove(engine, depth, style);
+          aiBusy = false;
+          if (best && clockMove(engine.turn)) {
+            if (best.cap) { burstFX(best.to.r, best.to.c); playSound('capture'); } else playSound('move');
+            engine.move(best); viewPly = engine.history.length; lastMove = best;
+            botSpeak(best);
+            const nextSt = engine.status();
+            if (nextSt.state === 'mate') playSound('mate'); else if (nextSt.state === 'check') playSound('check');
+            refreshUI(best);
+            if (nextSt.state === 'playing' || nextSt.state === 'check') runAVA();
+          } else updateStatus();
+        }, delay);
       }
 
       function openPromo(from, to, col) {
@@ -1612,8 +2177,11 @@
         return w.toLowerCase()+'/pppppppp/8/8/8/8/PPPPPPPP/'+w+' w '+rights+rights.toLowerCase()+' - 0 1';
       }
       function resetAll(fen) {
+        clearPlans();
+        recorded=false;
         document.getElementById("analysis-panel").hidden=true; analyzedKey="";
-        if (!fen) fen = document.getElementById('variant960').checked && ['hvh','hva','tournament'].includes(gameMode) ? random960() : START_FEN;
+        if (!fen) fen = document.getElementById('variant960').checked && ['hvh','hva','ava','tournament'].includes(gameMode) ? random960() : START_FEN;
+        stopAVA();
         if (opTimer) { clearInterval(opTimer); opTimer = null; }
         if (demoTimer) { clearInterval(demoTimer); demoTimer = null; }
         engine = new ChessEngine(fen);
@@ -1642,7 +2210,7 @@
           gameMode = btn.dataset.mode;
           document.querySelectorAll('.gmode-btn').forEach(b => b.className='gmode-btn py-2 px-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800'+(b.dataset.mode==='tournament'?' col-span-2 sm:col-span-2':''));
           btn.className='gmode-btn py-2 px-2 rounded-xl text-xs font-bold bg-emerald-600 text-white'+(btn.dataset.mode==='tournament'?' col-span-2 sm:col-span-2':'');
-          ['hvh','hva','free','online','tournament'].forEach(k => document.getElementById('mp-'+k).classList.toggle('hidden', k!==gameMode));
+          ['hvh','hva','ava','free','online','tournament'].forEach(k => document.getElementById('mp-'+k).classList.toggle('hidden', k!==gameMode));
           resetAll();
         });
       });
@@ -1671,7 +2239,7 @@
       });
 
       document.getElementById('btn-flip').addEventListener('click', () => { flipped=!flipped; updateClocks(); refreshUI(); });
-      document.getElementById('btn-undo').addEventListener('click', () => { engine.undo(); viewPly=engine.history.length; lastMove=engine.history.at(-1)?.move||null; refreshUI(); });
+      document.getElementById('btn-undo').addEventListener('click', () => { clearPlans(); engine.undo(); viewPly=engine.history.length; lastMove=engine.history.at(-1)?.move||null; refreshUI(); });
 
       // Navegação do histórico
       document.getElementById('btn-nav-start').addEventListener('click', () => jumpToPly(0));
@@ -1685,8 +2253,14 @@
       });
 
       // Estilos de peças e temas de tabuleiro
+      document.querySelectorAll('.pstyle-btn').forEach(b => {
+        const label=b.textContent.trim(); b.innerHTML=getPieceSVG('wN',b.dataset.pstyle)+`<span>${label}</span>`;
+        b.setAttribute('aria-pressed',String(b.dataset.pstyle===pieceStyle));
+      });
       document.querySelectorAll('.pstyle-btn').forEach(b => b.addEventListener('click', () => {
         pieceStyle = b.dataset.pstyle;
+        document.querySelectorAll('.pstyle-btn').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+        try { localStorage.setItem('vetorial7-piece',pieceStyle); } catch(e) {}
         document.querySelectorAll('.pstyle-btn').forEach(x => x.className='pstyle-btn py-2.5 px-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800');
         b.className='pstyle-btn py-2.5 px-2 rounded-xl text-xs font-bold bg-emerald-600 text-white';
         renderPieces();
@@ -1697,10 +2271,31 @@
         b.className='btheme-btn py-2.5 px-3 rounded-xl text-xs font-bold bg-emerald-600 text-white';
       }));
 
+      // Cores personalizadas e progresso dos puzzles
+      const customBoard=document.getElementById('custom-board-colors');
+      function setCustomBoard(){
+        document.body.style.setProperty('--sq-light',document.getElementById('color-light').value);
+        document.body.style.setProperty('--sq-dark',document.getElementById('color-dark').value);
+      }
+      customBoard.querySelectorAll('input').forEach(el=>el.addEventListener('input',setCustomBoard));
+      document.querySelectorAll('.btheme-btn').forEach(b=>b.addEventListener('click',()=>{
+        document.body.style.removeProperty('--sq-light');document.body.style.removeProperty('--sq-dark');
+      }));
       // Botões HxH / HxIA / Livre
       document.getElementById('chk-clock-hvh').addEventListener('change', (e) => clockOn = e.target.checked);
       document.getElementById('btn-new-hvh').addEventListener('click', () => resetAll());
       document.getElementById('btn-new-hva').addEventListener('click', () => { resetAll(); if (document.getElementById('ai-color').value==='b') runAI(); });
+      document.getElementById('btn-new-ava').addEventListener('click', () => {
+        stopAVA(); avaPaused = false;
+        document.getElementById('btn-pause-ava').textContent = 'Pausar';
+        resetAll(); runAVA();
+      });
+      document.getElementById('btn-pause-ava').addEventListener('click', () => {
+        if (gameMode !== 'ava') return;
+        avaPaused = !avaPaused;
+        document.getElementById('btn-pause-ava').textContent = avaPaused ? 'Retomar' : 'Pausar';
+        if (avaPaused) { stopAVA(); updateStatus(); } else runAVA();
+      });
       document.querySelectorAll('.ft-btn').forEach(b => b.addEventListener('click', () => {
         freeTool = b.dataset.tool;
         document.querySelectorAll('.ft-btn').forEach(x => x.classList.remove('bg-emerald-600','text-white'));
@@ -1720,7 +2315,7 @@
         const res = await window.OnlineSync.createRoom(engine.toFen(), (data) => {
           if (data.fen && data.fen !== engine.toFen()) { engine.loadFen(data.fen); lastMove = data.lastMove||null; refreshUI(lastMove); }
         });
-        document.getElementById('online-status').textContent = `Sala: ${res.code} (${res.firebase?'Firebase + Aba':'Local/Abas'})`;
+        document.getElementById('online-status').textContent = `Sala: ${res.code} (${res.firebase?'Firebase':'Local/Abas, não internet'})`;
         toast(`Sala criada: ${res.code}`, 'ok');
       });
       document.getElementById('btn-join-room').addEventListener('click', async () => {
@@ -1729,9 +2324,9 @@
         const res = await window.OnlineSync.joinRoom(code, (data) => {
           if (data.fen && data.fen !== engine.toFen()) { engine.loadFen(data.fen); lastMove = data.lastMove||null; refreshUI(lastMove); }
         });
-        if (res.data?.fen) { engine.loadFen(res.data.fen); flipped = true; refreshUI(); }
-        document.getElementById('online-status').textContent = `Conectado: ${code}`;
-        toast(`Entrou na sala ${code}`, 'ok');
+        if (res.firebase && res.data?.fen) { engine.loadFen(res.data.fen); flipped = true; refreshUI(); }
+        document.getElementById('online-status').textContent = res.firebase ? `Sala online: ${code}` : `Canal local: ${code} (sem confirmação de parceiro)`;
+        toast(res.firebase ? `Sala online: ${code}` : 'Canal local aberto. Teste em outra aba da mesma origem.', res.firebase?'ok':'warn');
       });
       document.getElementById('btn-copy-room').addEventListener('click', () => {
         const txt = window.OnlineSync?.roomCode || document.getElementById('input-room').value || '';
@@ -1741,19 +2336,23 @@
 
       // Campeonato
       let tournament=null;
-      const botNames=['Bot Atlas','Bot Orion','Bot Vega','Bot Sirius','Bot Nova','Bot Tal','Bot Magnus'];
+      try{const t=JSON.parse(localStorage.getItem('vetorial5-tournament')||'null');if(t&&Array.isArray(t.rounds)){t.playing=false;tournament=t;drawTournament();}}catch(e){}
+      const botNames=['Atlas','Orion','Vega','Sirius','Nova','Tal','Magnus','Titan','Cobalt','Zenith','Echo','Raven','Quartz','Delta','Luna','Argo','Astra','Nexus','Helios','Turing','Fischer','Capablanca','Kasparov','Polgar','Mira','Axiom','Vector','Neon','Pulse','Sigma','Omega'].map(n=>'Bot '+n);
+      function saveTournament(){try{localStorage.setItem('vetorial5-tournament',JSON.stringify(tournament));}catch(e){}}
+      function botRating(name){let h=0;for(const c of name)h=(h*31+c.charCodeAt(0))>>>0;return 800+h%1200;}
+      function simulatePair(pair){const a=botRating(pair.a),b=botRating(pair.b);pair.w=Math.random()<1/(1+Math.pow(10,(b-a)/400))?pair.a:pair.b;pair.simulated=true;}
       function drawTournament() {
         const box=document.getElementById('tourn-bracket'); box.innerHTML='';
         if(!tournament) return;
         tournament.rounds.forEach((round,i)=>{
-          const title=document.createElement('b'); title.textContent=round.length===1?'Final':round.length===2?'Semifinais':'Quartas de final'; box.appendChild(title);
+          const title=document.createElement('b'); title.textContent=round.length===1?'Final':round.length===2?'Semifinais':round.length===4?'Quartas de final':'Rodada de '+(round.length*2); box.appendChild(title);
           round.forEach(pair=>{const row=document.createElement('div'); row.className='p-2 rounded-lg border border-slate-400/30'; row.textContent=pair.a+' × '+pair.b+(pair.w?' → '+pair.w:''); box.appendChild(row);});
         });
         if(tournament.champion){const t=document.createElement('p');t.textContent='Campeão: '+tournament.champion;box.appendChild(t);return;}
         const btn=document.createElement('button');btn.className='extra-btn';btn.textContent='Jogar próxima rodada';btn.onclick=()=>{
           gameMode='tournament'; document.getElementById('variant960').checked=false;
           resetAll(); document.getElementById('ai-color').value='w';
-          tournament.playing=true; toast('Você joga de brancas.');
+          tournament.playing=true; saveTournament(); toast('Você joga de brancas.');
         };box.appendChild(btn);
       }
       function finishTournament(winner) {
@@ -1761,18 +2360,18 @@
         tournament.playing=false;
         const round=tournament.rounds.at(-1), pair=round.find(x=>!x.w&&(x.a==='Você'||x.b==='Você'));
         if(!pair) return;
-        pair.w=winner==='w'?'Você':(pair.a==='Você'?pair.b:pair.a);
-        round.forEach(x=>{if(!x.w)x.w=Math.random()<.5?x.a:x.b;});
+        pair.w=winner==='draw'?(Math.random()<.5?'Você':(pair.a==='Você'?pair.b:pair.a)):winner==='w'?'Você':(pair.a==='Você'?pair.b:pair.a);
+        round.forEach(x=>{if(!x.w)simulatePair(x);});
         const winners=round.map(x=>x.w);
         if(winners.length===1 || !winners.includes('Você')) {tournament.champion=winners.length===1?winners[0]:null;
-          if(winners.length>1){let a=winners;while(a.length>1){const r=[];for(let i=0;i<a.length;i+=2)r.push({a:a[i],b:a[i+1],w:Math.random()<.5?a[i]:a[i+1]});tournament.rounds.push(r);a=r.map(x=>x.w);}tournament.champion=a[0];}
+          if(winners.length>1){let a=winners;while(a.length>1){const r=[];for(let i=0;i<a.length;i+=2){const pair={a:a[i],b:a[i+1]};simulatePair(pair);r.push(pair);}tournament.rounds.push(r);a=r.map(x=>x.w);}tournament.champion=a[0];}
         } else {const next=[];for(let i=0;i<winners.length;i+=2)next.push({a:winners[i],b:winners[i+1]});tournament.rounds.push(next);}
-        drawTournament();
+        saveTournament();drawTournament();
       }
       document.getElementById('btn-gen-tourn').addEventListener('click',()=>{
         const n=Number(document.getElementById('tourn-size').value), names=['Você',...botNames.slice(0,n-1)];
         const round=[];for(let i=0;i<n;i+=2)round.push({a:names[i],b:names[i+1]});
-        tournament={rounds:[round],playing:false};drawTournament();
+        tournament={rounds:[round],playing:false};saveTournament();drawTournament();
       });
       // Livro de Aberturas
       function renderOpeningList(filter = '') {
@@ -1825,18 +2424,22 @@
         b.className='pcat-btn py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white';
         loadPuzzle(pCat, pIdx);
       }));
+      function puzzleProgress(){
+        try{return JSON.parse(localStorage.getItem('vetorial4-puzzles')||'[]').length;}catch(e){return 0;}
+      }
       function loadPuzzle(cat, idx) {
         const puz = PUZZLES[cat][idx];
-        puzzleToken++; puzzleLeft=puz.mate||1; puzzleAttacker=puz.fen.split(' ')[1];
+        puzzleToken++; puzzleBusy=false; puzzleDone=false; puzzleMemo.clear(); puzzleLeft=puz.mate||1; puzzleAttacker=puz.fen.split(' ')[1]; puzzleSlider=puz.slider||"Q";
         pStep = 0; hintSq = null; lastMove = null; selected = null; legalSel = [];
         engine = new ChessEngine(puz.fen);
         document.getElementById('puz-title').textContent = `${puz.title} (${idx+1}/${PUZZLES[cat].length})`;
         document.getElementById('puz-turn').textContent = engine.turn==='w' ? 'Brancas' : 'Pretas';
-        document.getElementById('puz-feedback').textContent = 'Encontre o lance vencedor para dar mate!';
+        document.getElementById('puz-feedback').textContent = 'Encontre o mate em '+puzzleLeft+'. Progresso: '+puzzleProgress()+'/46.';
         refreshUI();
       }
       document.getElementById('btn-puz-hint').addEventListener('click', () => {
         const puz=PUZZLES[pCat][pIdx];
+        if(puzzleBusy || puzzleDone)return;
         const win=puz.mate ? puzzleWinningMove(engine,puzzleLeft) : null;
         const uci=puz.mate ? (win ? engine.rcToAlg(win.from.r,win.from.c)+engine.rcToAlg(win.to.r,win.to.c) : null) : puz.sol[pStep]; if(!uci)return;
         hintSq = { from: engine.algToRC(uci.slice(0,2)), to: engine.algToRC(uci.slice(2,4)) };
@@ -1844,7 +2447,20 @@
       });
       document.getElementById('btn-puz-sol').addEventListener('click', () => {
         const puz=PUZZLES[pCat][pIdx];
-        if(puz.mate){const m=puzzleWinningMove(engine,puzzleLeft);if(m){document.getElementById('puz-feedback').textContent='Lance vencedor: '+engine.rcToAlg(m.from.r,m.from.c)+' → '+engine.rcToAlg(m.to.r,m.to.c);hintSq={from:m.from,to:m.to};refreshUI();}return;}
+        if(puzzleBusy || puzzleDone)return;
+        if(puz.mate){
+          const copy=engine.clone();let remaining=puzzleLeft, line=[], first=null;
+          while(remaining>0){
+            const m=puzzleWinningMove(copy,remaining);if(!m)break;
+            if(!first)first=m;
+            const entry=copy.move(m);line.push(entry.san);remaining--;
+            if(copy.status().state==='mate')break;
+            const replies=copy.legalMoves();let defense=replies[0],longest=-1;
+            for(const r of replies){const state=pAfter(copy,r);let d=0;while(d<remaining&&!pWin(state,2*d))d++;if(d>longest){longest=d;defense=r;}}
+            if(!defense)break;line.push(copy.move(defense).san);
+          }
+          if(first){document.getElementById('puz-feedback').textContent='Linha possível: '+line.join(' · ');hintSq={from:first.from,to:first.to};refreshUI();}return;
+        }
         const uci = puz.sol[pStep]; if (!uci) return;
         const r = engine.moveUci(uci);
         if (r) { lastMove=r.move; pStep++; playSound('mate'); refreshUI(r.move); }
@@ -1883,8 +2499,131 @@
       timeEnabled.addEventListener('change', applyTimeSettings);
       ['custom-min','custom-sec','custom-inc'].forEach(id => document.getElementById(id).addEventListener('change',applyTimeSettings));
       hvhClock.addEventListener('change', () => { timeEnabled.checked=hvhClock.checked; applyTimeSettings(); });
+      const extras=document.createElement('section');extras.style.cssText='margin:12px auto;padding:12px;max-width:620px;border:1px solid #64748b;border-radius:12px';
+      extras.innerHTML='<b>Ferramentas locais</b><div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><button class="extra-btn" id="save-pos">Salvar posição</button><button class="extra-btn" id="load-pos">Carregar posição</button><button class="extra-btn" id="show-stats">Estatísticas</button></div><p id="local-info"></p>';
+      document.getElementById('analysis-panel').after(extras);
+      document.getElementById('save-pos').onclick=()=>{try{localStorage.setItem('vetorial5-position',engine.toFen());toast('Posição salva.','ok');}catch(e){toast('Armazenamento indisponível.','err');}};
+      document.getElementById('load-pos').onclick=()=>{try{const fen=localStorage.getItem('vetorial5-position');if(!fen)return toast('Nenhuma posição salva.','warn');gameMode='hvh';resetAll(fen);}catch(e){toast('Não foi possível carregar.','err');}};
+      document.getElementById('show-stats').onclick=()=>{try{const v=JSON.parse(localStorage.getItem('vetorial5-stats')||'{"games":0,"blunders":0}');document.getElementById('local-info').textContent='Partidas analisadas: '+v.games+' · Capivaradas estimadas: '+v.blunders+' · Puzzles concluídos: '+puzzleProgress()+'/46';}catch(e){toast('Armazenamento indisponível.','err');}};
+
+      // Mestre e diálogos locais: sem serviços externos.
+      const panel6=document.createElement('section');
+      panel6.style.cssText='margin:12px auto;padding:16px;max-width:620px;border:1px solid #64748b;border-radius:14px';
+      panel6.innerHTML=`<b style="font-size:1.15rem">Mestre Vetorial · Treinamento</b>
+      <p style="font-size:.85rem;opacity:.8">Conselhos do motor local, não de um mestre humano.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
+      <button class="extra-btn" id="mentor6">Pedir orientação</button><button class="extra-btn" id="full6">Tela cheia</button>
+      <button class="extra-btn" id="savebook6">Salvar linha atual</button><button class="extra-btn" id="book6">Ver repertório</button></div>
+      <label><input type="checkbox" id="talk6" checked> Falas dos bots</label>
+      <p id="chat6" aria-live="polite" style="padding:10px;border-radius:8px;background:#64748b22">Mestre: observe as ameaças antes de jogar.</p>
+      <p id="opening6" style="font-size:.85rem"></p>
+      <div id="booklist6"></div>
+      <details><summary>Importar PGN simples</summary><textarea id="pgn6" rows="4" style="width:100%;color:#111" placeholder="1. e4 e5 2. Nf3 Nc6"></textarea><button class="extra-btn" id="import6">Carregar PGN</button></details>`;
+      document.getElementById('analysis-panel').after(panel6);
+      const el6=id=>document.getElementById(id);
+      function uci6(e,m){return e.rcToAlg(m.from.r,m.from.c)+e.rcToAlg(m.to.r,m.to.c)+(m.promo?m.promo.toLowerCase():'');}
+      function san6(e,m){const c=e.clone();return c.move(m).san;}
+      function updateOpening6(){
+        const target=el6('opening6');if(!target)return;
+        const h=engine.history.map(x=>uci6(engine,x.move));
+        let best=null;for(const op of OPENINGS){if(op.uci.length<=h.length&&op.uci.every((u,i)=>h[i]===u)&&(!best||op.uci.length>best.uci.length))best=op;}
+        target.textContent=best?'Abertura reconhecida: '+best.name+' · '+best.eco:'Abertura não identificada no catálogo.';
+      }
+      function botSpeak(m){
+        if(!el6('talk6').checked)return;
+        const bot = getCurrentBot();
+        const st = engine.status();
+        let key = 'move';
+        if (st.state === 'mate') key = st.winner === document.getElementById('ai-color').value ? 'loss' : 'win';
+        else if (st.state === 'check') key = 'check';
+        else if (m.cap) key = 'capBot';
+        const pool = bot.lines[key] || bot.lines.move;
+        const line = pool[Math.floor(Math.random() * pool.length)];
+        el6('chat6').textContent = `${bot.shortName} (Elo ${bot.elo}): ${line}`;
+        updateBotUI(key);
+      }
+      el6('mentor6').onclick=()=>{
+        const st=engine.status();if(st.state==='mate'||st.state==='stale'||flagWinner){el6('chat6').textContent='Mestre: a partida terminou. Use a análise pós-partida.';return;}
+        const m=bestAIMove(engine,Math.min(3,Number(el6('ai-level').value)||2));if(!m)return;
+        const c=engine.clone();c.applyRaw(m);let reason=c.inCheck()?'Esse lance dá xeque.':m.cap?'Esse lance captura uma peça.':m.castle?'O roque ajuda a proteger o rei.':'Compare a atividade das peças e as respostas adversárias.';
+        el6('chat6').textContent='Mestre: sugiro '+san6(engine,m)+'. '+reason+' Sugestão do motor local.';
+        hintSq={from:m.from,to:m.to};refreshUI();
+      };
+      el6('full6').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch(e){toast('Tela cheia indisponível neste navegador.','warn');}};
+      const bookKey='vetorial6-repertoire';
+      function readBook6(){try{return JSON.parse(localStorage.getItem(bookKey)||'[]');}catch(e){return [];}}
+      el6('savebook6').onclick=()=>{try{const line=engine.history.map(h=>uci6(engine,h.move));if(!line.length)return toast('Jogue uma linha primeiro.','warn');const book=readBook6();if(!book.some(x=>x.join()===line.join()))book.push(line);localStorage.setItem(bookKey,JSON.stringify(book));toast('Linha salva.','ok');}catch(e){toast('Não foi possível salvar.','err');}};
+      el6('book6').onclick=()=>{const box=el6('booklist6');box.replaceChildren();readBook6().forEach((line,i)=>{const b=document.createElement('button');b.className='extra-btn';b.textContent='Treinar linha '+(i+1)+' ('+line.length+' lances)';b.onclick=()=>{gameMode='hvh';resetAll(START_FEN);let pos=0;el6('chat6').textContent='Mestre: reproduza a linha salva: '+line.join(' ');const box2=document.createElement('p');box2.textContent='Sequência: '+line.join(' ');box.appendChild(box2);};box.appendChild(b);});if(!box.children.length)box.textContent='Nenhuma linha salva.';};
+      el6('import6').onclick=()=>{
+        const text=el6('pgn6').value.replace(/\[[^\]]*\]/g,' ').replace(/\{[^}]*\}/g,' ').replace(/\([^()]*\)/g,' ').replace(/;[^\n]*/g,' ').replace(/\d+\.(?:\.\.)?/g,' ').trim();
+        const tokens=text.split(/\s+/).filter(x=>x&&!['1-0','0-1','1/2-1/2','*'].includes(x));
+        if(!tokens.length)return toast('PGN vazio.','warn');
+        const e=new ChessEngine(START_FEN),norm=x=>x.replace(/0/g,'O').replace(/[!?+#]/g,'');
+        try{for(const token of tokens){const m=e.legalMoves().find(m=>norm(san6(e,m))===norm(token));if(!m)throw Error(token);e.move(m);}
+        gameMode='hvh';resetAll(START_FEN);engine=e;viewPly=e.history.length;lastMove=e.history.at(-1)?.move||null;refreshUI();toast('PGN carregado.','ok');}catch(err){toast('Lance não reconhecido: '+err.message,'err');}
+      };
+
+      // Perfil local Vetorial 8
+      const profileKey='vetorial8-profile';
+      const historyKey='vetorial8-games';
+      const readLocal=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f;}catch{return f;}};
+      const writeLocal=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true;}catch{toast('Armazenamento indisponível.','warn');return false;}};
+      let profile=readLocal(profileKey,{name:'Jogador',avatar:''}), games=readLocal(historyKey,[]), recorded=false;
+      const panel=document.createElement('section');
+      panel.id='profile8';panel.innerHTML=`<style>
+      #profile8{margin:14px auto;padding:18px;border:1px solid #64748b66;border-radius:18px;background:var(--profile-bg,#64748b12);font:inherit;max-width:1100px}#profile8 .p8row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}#profile8 .p8avatar{width:72px;height:72px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:#334155;color:white;font-size:30px;border:2px solid #10b981}#profile8 button,#profile8 input{font:inherit;border:1px solid #64748b88;border-radius:9px;padding:8px;color:inherit;background:transparent}#profile8 button{cursor:pointer}#profile8 .p8stats{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}#profile8 .p8stats span{padding:8px 12px;border:1px solid #64748b55;border-radius:10px}#profile8 li{padding:7px 0;border-bottom:1px solid #64748b44}#profile8 details{margin-top:10px}#profile8 summary{cursor:pointer;font-weight:600}</style>
+      <div class="p8row"><div id="avatar8" class="p8avatar"></div><div><strong id="name8" style="font-size:1.4em"></strong><div>Perfil local · Xadrez Vetorial</div></div></div>
+      <div class="p8stats" id="stats8"></div><details><summary>Editar perfil</summary><div class="p8row"><label>Nome <input id="editname8" maxlength="32"></label><label>Foto <input id="photo8" type="file" accept="image/*"></label><button id="remove8">Remover foto</button><button id="save8">Salvar perfil</button></div></details>
+      <details><summary>Histórico de partidas</summary><ol id="games8"></ol><button id="clear8">Limpar histórico</button></details>`;
+      document.querySelector('body').prepend(panel);
+      const p8=id=>document.getElementById(id);
+      let draftAvatar=profile.avatar||'';
+      function renderProfile8(){
+        p8('name8').textContent=profile.name;const av=p8('avatar8');av.replaceChildren();
+        if(profile.avatar){const img=document.createElement('img');img.src=profile.avatar;img.className='p8avatar';img.alt='Foto de perfil';av.append(img);}else av.textContent=(profile.name||'J')[0].toUpperCase();
+        const stats=p8('stats8');stats.replaceChildren();const n=games.length,w=games.filter(g=>g.result==='Vitória').length,l=games.filter(g=>g.result==='Derrota').length,d=games.filter(g=>g.result==='Empate').length;
+        for(const [label,val] of [['Partidas',n],['Vitórias',w],['Derrotas',l],['Empates',d]]){const el=document.createElement('span');el.textContent=label+': '+val;stats.append(el);}
+        const list=p8('games8');list.replaceChildren();for(const g of games.slice().reverse()){const li=document.createElement('li');li.textContent=g.date+' · '+g.mode+' · '+g.result+' · '+g.moves+' lances';list.append(li);}if(!n){const li=document.createElement('li');li.textContent='Nenhuma partida registrada.';list.append(li);}
+      }
+      p8('editname8').value=profile.name;
+      p8('photo8').onchange=()=>{const f=p8('photo8').files[0];if(!f)return;if(!f.type.startsWith('image/')||f.size>5*1024*1024){toast('Escolha uma imagem de até 5 MB.','warn');return;}const reader=new FileReader();reader.onload=()=>{const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=c.height=160;const s=Math.min(img.width,img.height);c.getContext('2d').drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,160,160);draftAvatar=c.toDataURL('image/jpeg',.85);toast('Foto pronta. Salve o perfil.','ok');};img.onerror=()=>toast('Imagem inválida.','warn');img.src=reader.result;};reader.readAsDataURL(f);};
+      p8('remove8').onclick=()=>{draftAvatar='';p8('photo8').value='';};
+      p8('save8').onclick=()=>{const next={name:p8('editname8').value.trim()||'Jogador',avatar:draftAvatar};if(writeLocal(profileKey,next)){profile=next;renderProfile8();toast('Perfil salvo.','ok');}};
+      p8('clear8').onclick=()=>{if(confirm('Apagar o histórico local?')&&writeLocal(historyKey,[])){games=[];renderProfile8();}};
+      function recordProfile8(){
+        if(!engine.history.length){recorded=false;return;}
+        if(recorded||!['hva','tournament','online'].includes(gameMode))return;
+        const st=engine.status();if(!flagWinner&&!['mate','stale'].includes(st.state))return;
+        const winner=flagWinner||st.winner;const color=gameMode==='online'?null:(typeof humanColor!=='undefined'?humanColor:'w');
+        const result=winner?(color?(winner===color?'Vitória':'Derrota'):'Finalizada'):'Empate';
+        const g={date:new Date().toLocaleString('pt-BR'),mode:gameMode==='online'?'Online':gameMode==='tournament'?'Campeonato':'Contra IA',result,moves:engine.history.length,fen:engine.snapshots[0]};
+        const next=[...games,g].slice(-500);if(writeLocal(historyKey,next)){games=next;recorded=true;renderProfile8();}
+      }
+      renderProfile8();
+
       // Inicializar
-      window.addEventListener('load', () => { updateClocks(); startClock(); refreshUI(); });
+      window.addEventListener('load', () => { updateBotUI('start'); updateClocks(); startClock(); refreshUI(); });
+    })();
+  </script>
+  <script>
+    (() => {
+      const btn = document.getElementById('display-mode');
+      btn.addEventListener('click', async () => {
+        try {
+          if (document.fullscreenElement || document.webkitFullscreenElement) {
+            const exit = document.exitFullscreen || document.webkitExitFullscreen;
+            if (exit) await exit.call(document);
+          } else {
+            const root = document.documentElement;
+            const enter = root.requestFullscreen || root.webkitRequestFullscreen;
+            if (enter) await enter.call(root);
+            else btn.textContent = 'Tela cheia indisponível';
+          }
+        } catch { btn.textContent = 'Tela cheia indisponível'; }
+      });
+      const sync = () => { btn.textContent = (document.fullscreenElement || document.webkitFullscreenElement) ? 'Sair da tela cheia' : 'Tela cheia'; };
+      document.addEventListener('fullscreenchange', sync);
+      document.addEventListener('webkitfullscreenchange', sync);
     })();
   </script>
 </body>
