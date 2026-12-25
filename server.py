@@ -52,23 +52,37 @@ class ChessPosition:
         self.load_fen(fen)
 
     def load_fen(self, fen: str) -> None:
-        parts = fen.strip().split()
+        parts = (fen or START_FEN).strip().split()
+        rows = parts[0].split("/") if parts else []
+        if len(rows) != 8:
+            parts = START_FEN.split()
+            rows = parts[0].split("/")
         self.board: list[list[str | None]] = [[None] * 8 for _ in range(8)]
-        rows = parts[0].split("/")
         for r in range(8):
             c = 0
             for ch in rows[r]:
                 if ch.isdigit():
                     c += int(ch)
-                else:
+                elif c < 8:
                     color = "w" if ch.isupper() else "b"
                     self.board[r][c] = color + ch.upper()
                     c += 1
-        self.turn = parts[1] if len(parts) > 1 else "w"
+        self.turn = parts[1] if len(parts) > 1 and parts[1] in ("w", "b") else "w"
         self.castling = parts[2] if len(parts) > 2 else "-"
-        self.ep = self.sq_to_rc(parts[3]) if len(parts) > 3 and parts[3] != "-" else None
-        self.halfmove = int(parts[4]) if len(parts) > 4 else 0
-        self.fullmove = int(parts[5]) if len(parts) > 5 else 1
+        self.ep: tuple[int, int] | None = None
+        if len(parts) > 3 and parts[3] != "-":
+            try:
+                self.ep = self.sq_to_rc(parts[3])
+            except (ValueError, IndexError):
+                self.ep = None
+        try:
+            self.halfmove = max(0, int(parts[4])) if len(parts) > 4 else 0
+        except ValueError:
+            self.halfmove = 0
+        try:
+            self.fullmove = max(1, int(parts[5])) if len(parts) > 5 else 1
+        except ValueError:
+            self.fullmove = 1
 
     def to_fen(self) -> str:
         rows = []
@@ -92,6 +106,8 @@ class ChessPosition:
 
     @staticmethod
     def sq_to_rc(sq: str) -> tuple[int, int]:
+        if len(sq) < 2 or sq[0] not in FILES or sq[1] not in "12345678":
+            raise ValueError(f"Casa inválida: {sq}")
         return (8 - int(sq[1]), FILES.index(sq[0]))
 
     @staticmethod
@@ -115,7 +131,7 @@ class ChessPosition:
                 return True
             if tc + 1 < 8 and self.board[pr][tc + 1] == by + "P":
                 return True
-        for dr, dc in ((-2,-1),(-2,1),(-1,-2),(-1,2),(1,-2),(1,2),(2,-1),(2,1)):
+        for dr, dc in ((-2, -1), (-2, 1), (-1, -2), (-1, 2), (1, -2), (1, 2), (2, -1), (2, 1)):
             nr, nc = tr + dr, tc + dc
             if 0 <= nr < 8 and 0 <= nc < 8 and self.board[nr][nc] == by + "N":
                 return True
@@ -126,7 +142,7 @@ class ChessPosition:
                 nr, nc = tr + dr, tc + dc
                 if 0 <= nr < 8 and 0 <= nc < 8 and self.board[nr][nc] == by + "K":
                     return True
-        for dr, dc in ((-1,0),(1,0),(0,-1),(0,1)):
+        for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
             nr, nc = tr + dr, tc + dc
             while 0 <= nr < 8 and 0 <= nc < 8:
                 p = self.board[nr][nc]
@@ -136,7 +152,7 @@ class ChessPosition:
                     break
                 nr += dr
                 nc += dc
-        for dr, dc in ((-1,-1),(-1,1),(1,-1),(1,1)):
+        for dr, dc in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
             nr, nc = tr + dr, tc + dc
             while 0 <= nr < 8 and 0 <= nc < 8:
                 p = self.board[nr][nc]
@@ -190,7 +206,7 @@ class ChessPosition:
                                 elif self.ep and self.ep == (nr, nc):
                                     moves.append({"from": (r, c), "to": (nr, nc), "piece": p, "cap": opp + "P", "ep": True})
                 elif t == "N":
-                    for dr, dc in ((-2,-1),(-2,1),(-1,-2),(-1,2),(1,-2),(1,2),(2,-1),(2,1)):
+                    for dr, dc in ((-2, -1), (-2, 1), (-1, -2), (-1, 2), (1, -2), (1, 2), (2, -1), (2, 1)):
                         nr, nc = r + dr, c + dc
                         if 0 <= nr < 8 and 0 <= nc < 8:
                             tg = self.board[nr][nc]
@@ -199,9 +215,9 @@ class ChessPosition:
                 elif t in ("B", "R", "Q"):
                     dirs: list[tuple[int, int]] = []
                     if t != "R":
-                        dirs += [(-1,-1),(-1,1),(1,-1),(1,1)]
+                        dirs += [(-1, -1), (-1, 1), (1, -1), (1, 1)]
                     if t != "B":
-                        dirs += [(-1,0),(1,0),(0,-1),(0,1)]
+                        dirs += [(-1, 0), (1, 0), (0, -1), (0, 1)]
                     for dr, dc in dirs:
                         nr, nc = r + dr, c + dc
                         while 0 <= nr < 8 and 0 <= nc < 8:
@@ -224,7 +240,6 @@ class ChessPosition:
                                 tg = self.board[nr][nc]
                                 if not tg or (tg[0] == opp and tg[1] != "K"):
                                     moves.append({"from": (r, c), "to": (nr, nc), "piece": p, "cap": tg})
-                    # Roque (apenas xadrez padrão)
                     home = 7 if color == "w" else 0
                     if r == home and c == 4 and not self.is_attacked(r, c, opp):
                         for cr in ("KQ" if color == "w" else "kq"):
@@ -279,19 +294,29 @@ class ChessPosition:
 
         if p[1] == "K":
             if p[0] == "w":
-                strip("K"); strip("Q")
+                strip("K")
+                strip("Q")
             else:
-                strip("k"); strip("q")
+                strip("k")
+                strip("q")
         if p[1] == "R":
-            if fr == 7 and fc == 0: strip("Q")
-            elif fr == 7 and fc == 7: strip("K")
-            elif fr == 0 and fc == 0: strip("q")
-            elif fr == 0 and fc == 7: strip("k")
+            if fr == 7 and fc == 0:
+                strip("Q")
+            elif fr == 7 and fc == 7:
+                strip("K")
+            elif fr == 0 and fc == 0:
+                strip("q")
+            elif fr == 0 and fc == 7:
+                strip("k")
         if m.get("cap") and m["cap"][1] == "R":
-            if tr == 7 and tc == 0: strip("Q")
-            elif tr == 7 and tc == 7: strip("K")
-            elif tr == 0 and tc == 0: strip("q")
-            elif tr == 0 and tc == 7: strip("k")
+            if tr == 7 and tc == 0:
+                strip("Q")
+            elif tr == 7 and tc == 7:
+                strip("K")
+            elif tr == 0 and tc == 0:
+                strip("q")
+            elif tr == 0 and tc == 7:
+                strip("k")
         if not self.castling:
             self.castling = "-"
 
@@ -316,7 +341,10 @@ class ChessPosition:
         piece = m["piece"][1]
         san = piece if piece != "P" else ""
         if piece != "P":
-            same = [x for x in self.legal_moves() if x["piece"] == m["piece"] and x["to"] == m["to"] and x["from"] != m["from"]]
+            same = [
+                x for x in self.legal_moves()
+                if x["piece"] == m["piece"] and x["to"] == m["to"] and x["from"] != m["from"]
+            ]
             if same:
                 if not any(x["from"][1] == m["from"][1] for x in same):
                     san += FILES[m["from"][1]]
@@ -391,12 +419,12 @@ class Room:
         self.position = ChessPosition()
         self.history: list[dict] = []
         self.players: dict[str, dict | None] = {"w": None, "b": None}
-        self.time_control = time_control          # {"initial": s, "increment": s} | None
+        self.time_control = time_control
         self.clocks: dict[str, float] | None = None
         self.turn_started_at: float | None = None
         self.result: dict | None = None
         self.rematch: dict[str, Any] = {}
-        self.draw_offer: str | None = None        # cor que ofertou
+        self.draw_offer: str | None = None
         self.draw_offer_at: float | None = None
         self.created_at = time.time()
         self.last_activity = time.time()
@@ -441,6 +469,8 @@ def generate_room_code() -> str:
 
 
 def rate_limit_ok(sid: str) -> bool:
+    if not sid:
+        return False
     now = time.monotonic()
     with _rate_lock:
         events = [t for t in _rate.get(sid, []) if now - t < RATE_LIMIT_WINDOW_SECONDS]
@@ -464,10 +494,11 @@ def find_color_by_sid(room: Room, sid: str) -> str | None:
 
 
 def rooms_for_socket(sid: str) -> list[str]:
-    return [
-        code for code, room in rooms.items()
-        if any(p and p.get("sid") == sid for p in room.players.values())
-    ]
+    with rooms_lock:
+        return [
+            code for code, room in rooms.items()
+            if any(p and p.get("sid") == sid for p in room.players.values())
+        ]
 
 
 def both_connected(room: Room) -> bool:
@@ -517,7 +548,7 @@ def state_for(room: Room, color: str) -> dict[str, Any]:
     }
 
 
-def build_payloads(room: Room) -> list[tuple[str, dict]]:
+def collect_room_payloads(room: Room) -> list[tuple[str, dict]]:
     out: list[tuple[str, dict]] = []
     for color in ("w", "b"):
         p = room.players.get(color)
@@ -535,17 +566,10 @@ def emit_payloads(payloads: list[tuple[str, dict]]) -> None:
 
 
 def emit_room_state(room: Room) -> None:
-    """Chame já com o lock em mãos; emite fora do lock."""
-    payloads = build_payloads(room)
-    # libera o lock antes de emitir
-    try:
-        rooms_lock.release()
-    except RuntimeError:
-        pass
-    try:
-        emit_payloads(payloads)
-    finally:
-        rooms_lock.acquire()
+    """Deve ser chamado fora de rooms_lock."""
+    with rooms_lock:
+        payloads = collect_room_payloads(room)
+    emit_payloads(payloads)
 
 
 # ---------- Ciclo de vida ----------
@@ -567,13 +591,11 @@ def tick_room(room: Room) -> bool:
     now = time.time()
     changed = False
 
-    # 1) Oferta de empate expira
     if room.draw_offer_at and now - room.draw_offer_at > DRAW_OFFER_TIMEOUT_SECONDS:
         room.draw_offer = None
         room.draw_offer_at = None
         changed = True
 
-    # 2) Rematch expira
     if room.rematch.get("started_at") and now - room.rematch["started_at"] > REMATCH_TIMEOUT_SECONDS:
         room.rematch = {}
         changed = True
@@ -581,7 +603,6 @@ def tick_room(room: Room) -> bool:
     if room.result:
         return changed
 
-    # 3) Forfeit por desconexão
     for color in ("w", "b"):
         p = room.players.get(color)
         if not p or p.get("connected") or not p.get("disconnected_at"):
@@ -598,7 +619,6 @@ def tick_room(room: Room) -> bool:
         room.draw_offer_at = None
         return True
 
-    # 4) Timeout no relógio
     if room.clocks and room.turn_started_at:
         cur = room.position.turn
         opp = "b" if cur == "w" else "w"
@@ -606,10 +626,10 @@ def tick_room(room: Room) -> bool:
         if room.clocks[cur] - elapsed <= 0:
             opp_p = room.players.get(opp)
             if opp_p and opp_p.get("connected"):
+                room.clocks[cur] = 0.0
                 room.result = {"status": "won", "winner": opp, "reason": "timeout"}
                 room.turn_started_at = None
                 return True
-        # Atualiza o display
         changed = True
 
     return changed
@@ -619,11 +639,13 @@ def cleanup_loop() -> None:
     while True:
         time.sleep(TICK_INTERVAL_SECONDS)
         try:
+            pending_payloads: list[tuple[str, dict]] = []
             with rooms_lock:
                 cleanup_expired_rooms()
                 for room in list(rooms.values()):
                     if tick_room(room):
-                        emit_room_state(room)
+                        pending_payloads.extend(collect_room_payloads(room))
+            emit_payloads(pending_payloads)
         except Exception:
             pass
 
@@ -650,6 +672,11 @@ def health():
 
 @app.get("/<path:asset_path>")
 def static_assets(asset_path: str):
+    if ".." in Path(asset_path).parts:
+        abort(404)
+    target = (BASE_DIR / asset_path).resolve()
+    if not target.is_relative_to(BASE_DIR) or not target.is_file():
+        abort(404)
     if asset_path in ALLOWED_ASSET_FILES or asset_path.startswith(ALLOWED_ASSET_DIRS):
         return send_from_directory(BASE_DIR, asset_path)
     abort(404)
@@ -671,6 +698,7 @@ def on_connect(auth=None):
 @socketio.on("disconnect")
 def on_disconnect():
     sid = request.sid
+    payloads: list[tuple[str, dict]] = []
     with rooms_lock:
         for room in rooms.values():
             color = find_color_by_sid(room, sid)
@@ -678,8 +706,9 @@ def on_disconnect():
                 p = room.players[color]
                 p.update({"connected": False, "sid": None, "disconnected_at": time.time()})
                 room.last_activity = time.time()
-                emit_room_state(room)
+                payloads = collect_room_payloads(room)
                 break
+    emit_payloads(payloads)
     with _rate_lock:
         _rate.pop(sid, None)
 
@@ -697,7 +726,11 @@ def create_game(data: Any = None):
 
     with rooms_lock:
         cleanup_expired_rooms()
-        if len(rooms_for_socket(request.sid)) >= MAX_ROOMS_PER_SOCKET:
+        active_for_sid = sum(
+            1 for room in rooms.values()
+            if any(p and p.get("sid") == request.sid for p in room.players.values())
+        )
+        if active_for_sid >= MAX_ROOMS_PER_SOCKET:
             return error("Limite de salas simultâneas atingido.", "TOO_MANY_ROOMS")
         code = generate_room_code()
         token = secrets.token_urlsafe(24)
@@ -708,8 +741,9 @@ def create_game(data: Any = None):
         }
         rooms[code] = room
         join_room(code)
-        emit_room_state(room)
-        return {"ok": True, "roomCode": code, "token": token, "color": color_pref}
+        payloads = collect_room_payloads(room)
+    emit_payloads(payloads)
+    return {"ok": True, "roomCode": code, "token": token, "color": color_pref}
 
 
 @socketio.on("join_game")
@@ -727,7 +761,6 @@ def join_game(data: Any = None):
         if not room:
             return error("Sala não encontrada ou expirada.", "ROOM_NOT_FOUND")
 
-        # Reconnect por token
         recon_color: str | None = None
         if isinstance(token, str) and token:
             for color, p in room.players.items():
@@ -748,7 +781,6 @@ def join_game(data: Any = None):
                 except Exception:
                     pass
         else:
-            # Ocupar assento livre
             free = [c for c in ("w", "b") if room.players.get(c) is None]
             if not free:
                 return error("Sala já possui dois jogadores.", "ROOM_FULL")
@@ -762,12 +794,12 @@ def join_game(data: Any = None):
         room.last_activity = time.time()
         join_room(code)
 
-        # Arma o relógio se ambos estão prontos
         if room.clocks and not room.result and room.turn_started_at is None and both_connected(room):
             room.turn_started_at = time.time()
 
-        emit_room_state(room)
-        return {"ok": True, "roomCode": code, "token": token, "color": color}
+        payloads = collect_room_payloads(room)
+    emit_payloads(payloads)
+    return {"ok": True, "roomCode": code, "token": token, "color": color}
 
 
 @socketio.on("play_move")
@@ -797,7 +829,6 @@ def play_move(data: Any = None):
             return error("Lance ilegal.", "ILLEGAL_MOVE")
 
         now = time.time()
-        # Relógio: desconta o tempo do jogador atual + incremento
         if room.clocks and room.turn_started_at:
             elapsed = now - room.turn_started_at
             room.clocks[color] = max(0.0, room.clocks[color] - elapsed)
@@ -809,7 +840,6 @@ def play_move(data: Any = None):
         room.draw_offer = None
         room.draw_offer_at = None
 
-        # Verifica fim de jogo
         st = room.position.status()
         if st["state"] == "mate":
             room.result = {"status": "won", "winner": st["winner"], "reason": "checkmate"}
@@ -824,12 +854,15 @@ def play_move(data: Any = None):
             room.turn_started_at = now
 
         room.last_activity = now
-        emit_room_state(room)
-        return {"ok": True, "uci": entry["uci"], "san": entry["san"]}
+        payloads = collect_room_payloads(room)
+    emit_payloads(payloads)
+    return {"ok": True, "uci": entry["uci"], "san": entry["san"]}
 
 
 @socketio.on("resign")
 def resign(data: Any = None):
+    if not rate_limit_ok(request.sid):
+        return error("Muitas requisições.", "RATE_LIMITED")
     payload = data if isinstance(data, dict) else {}
     code = validate_room_code(payload.get("room_code") or payload.get("roomCode"))
     with rooms_lock:
@@ -845,12 +878,15 @@ def resign(data: Any = None):
         room.result = {"status": "won", "winner": opp, "reason": "resign"}
         room.turn_started_at = None
         room.last_activity = time.time()
-        emit_room_state(room)
-        return {"ok": True}
+        payloads = collect_room_payloads(room)
+    emit_payloads(payloads)
+    return {"ok": True}
 
 
 @socketio.on("offer_draw")
 def offer_draw(data: Any = None):
+    if not rate_limit_ok(request.sid):
+        return error("Muitas requisições.", "RATE_LIMITED")
     payload = data if isinstance(data, dict) else {}
     code = validate_room_code(payload.get("room_code") or payload.get("roomCode"))
     with rooms_lock:
@@ -865,12 +901,15 @@ def offer_draw(data: Any = None):
         room.draw_offer = color
         room.draw_offer_at = time.time()
         room.last_activity = time.time()
-        emit_room_state(room)
-        return {"ok": True}
+        payloads = collect_room_payloads(room)
+    emit_payloads(payloads)
+    return {"ok": True}
 
 
 @socketio.on("accept_draw")
 def accept_draw(data: Any = None):
+    if not rate_limit_ok(request.sid):
+        return error("Muitas requisições.", "RATE_LIMITED")
     payload = data if isinstance(data, dict) else {}
     code = validate_room_code(payload.get("room_code") or payload.get("roomCode"))
     with rooms_lock:
@@ -889,12 +928,15 @@ def accept_draw(data: Any = None):
         room.draw_offer_at = None
         room.turn_started_at = None
         room.last_activity = time.time()
-        emit_room_state(room)
-        return {"ok": True}
+        payloads = collect_room_payloads(room)
+    emit_payloads(payloads)
+    return {"ok": True}
 
 
 @socketio.on("decline_draw")
 def decline_draw(data: Any = None):
+    if not rate_limit_ok(request.sid):
+        return error("Muitas requisições.", "RATE_LIMITED")
     payload = data if isinstance(data, dict) else {}
     code = validate_room_code(payload.get("room_code") or payload.get("roomCode"))
     with rooms_lock:
@@ -909,12 +951,15 @@ def decline_draw(data: Any = None):
         room.draw_offer = None
         room.draw_offer_at = None
         room.last_activity = time.time()
-        emit_room_state(room)
-        return {"ok": True}
+        payloads = collect_room_payloads(room)
+    emit_payloads(payloads)
+    return {"ok": True}
 
 
 @socketio.on("request_rematch")
 def request_rematch(data: Any = None):
+    if not rate_limit_ok(request.sid):
+        return error("Muitas requisições.", "RATE_LIMITED")
     payload = data if isinstance(data, dict) else {}
     code = validate_room_code(payload.get("room_code") or payload.get("roomCode"))
     with rooms_lock:
@@ -943,14 +988,18 @@ def request_rematch(data: Any = None):
                 }
             room.turn_started_at = time.time() if both_connected(room) else None
             room.last_activity = time.time()
-        emit_room_state(room)
-        return {"ok": True, "waiting": not both}
+        payloads = collect_room_payloads(room)
+    emit_payloads(payloads)
+    return {"ok": True, "waiting": not both}
 
 
 @socketio.on("leave_game")
 def leave_game(data: Any = None):
+    if not rate_limit_ok(request.sid):
+        return error("Muitas requisições.", "RATE_LIMITED")
     payload = data if isinstance(data, dict) else {}
     code = validate_room_code(payload.get("room_code") or payload.get("roomCode"))
+    payloads: list[tuple[str, dict]] = []
     with rooms_lock:
         room = rooms.get(code)
         if not room:
@@ -964,8 +1013,9 @@ def leave_game(data: Any = None):
                 leave_room(code)
             except Exception:
                 pass
-            emit_room_state(room)
-        return {"ok": True}
+            payloads = collect_room_payloads(room)
+    emit_payloads(payloads)
+    return {"ok": True}
 
 
 if __name__ == "__main__":
