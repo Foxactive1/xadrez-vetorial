@@ -145,3 +145,63 @@ def test_fiacao_ui_ids_e_eventos():
     for needle in ("only-errors", "btn-analyze", "cancel-premove", "btn-online-resign",
                    "btn-online-rematch", "btn-online-leave", "pointerdown"):
         assert needle in controller, needle
+
+
+def test_vercelignore_exclui_servidor_do_deploy_estatico():
+    entries = [
+        line.strip()
+        for line in (ROOT / ".vercelignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    # fora do site estatico (o Flask continua no repo p/ rodar fora da Vercel)
+    for expected in ("server.py", "requirements.txt", "tests/"):
+        assert expected in entries, expected
+    # front continua publicado
+    for front in ("index.html", "core/", "core/controller.js"):
+        assert front not in entries, front
+    assert (ROOT / "server.py").exists()
+
+
+def _run_server_snippet(code, env_extra):
+    import os
+    import subprocess
+
+    env = {**os.environ, **env_extra}
+    env.pop("XV_BACKGROUND_TASKS", None)
+    env.update(env_extra)
+    proc = subprocess.run(
+        [sys.executable, "-c", code], cwd=ROOT, env=env,
+        capture_output=True, text=True, timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout.strip()
+
+
+def test_background_tasks_inicia_no_import_gunicorn_e_idempotente():
+    # Simula o Gunicorn/Render: importa server:app sem rodar __main__.
+    out = _run_server_snippet(
+        "import threading, server\n"
+        "names = [t.name for t in threading.enumerate() if t.is_alive()]\n"
+        "assert names.count('room-tick') == 1, names\n"
+        "t1 = server.start_background_tasks()\n"
+        "t2 = server.start_background_tasks()\n"
+        "assert t1 is t2 and t1.is_alive()\n"
+        "names = [t.name for t in threading.enumerate() if t.is_alive()]\n"
+        "assert names.count('room-tick') == 1, names\n"
+        "print('ok')\n",
+        {},
+    )
+    assert out == "ok"
+
+
+def test_background_tasks_desligavel_por_env_para_testes():
+    out = _run_server_snippet(
+        "import threading, server\n"
+        "names = [t.name for t in threading.enumerate() if t.is_alive()]\n"
+        "assert 'room-tick' not in names, names\n"
+        "t = server.start_background_tasks()\n"
+        "assert t.is_alive() and server.start_background_tasks() is t\n"
+        "print('ok')\n",
+        {"XV_BACKGROUND_TASKS": "0"},
+    )
+    assert out == "ok"

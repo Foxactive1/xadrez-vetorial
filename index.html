@@ -147,26 +147,28 @@
       pointer-events: none;
     }
 
-    .coord-rank {
+    .coord-rank, .coord-file {
       position: absolute;
-      top: 3px;
-      left: 4px;
-      font-size: 10px;
+      font-size: 13px;
       font-weight: 800;
-      opacity: 0.72;
+      line-height: 1;
+      opacity: 1;
       z-index: 2;
       pointer-events: none;
     }
-
-    .coord-file {
-      position: absolute;
-      bottom: 2px;
-      right: 4px;
-      font-size: 10px;
-      font-weight: 800;
-      opacity: 0.72;
-      z-index: 2;
-      pointer-events: none;
+    .coord-rank { top: 3px; left: 4px; }
+    .coord-file { bottom: 3px; right: 4px; }
+    /* Coordenada na cor oposta a da casa (escurecida/clareada p/ contraste em todos os temas) */
+    .sq.light .coord-rank, .sq.light .coord-file {
+      color: #334155;
+      color: color-mix(in srgb, var(--sq-dark) 72%, #000);
+    }
+    .sq.dark .coord-rank, .sq.dark .coord-file {
+      color: #f8fafc;
+      color: color-mix(in srgb, var(--sq-light) 82%, #fff);
+    }
+    @media (max-width: 640px) {
+      .coord-rank, .coord-file { font-size: 12px; }
     }
 
     .pieces-layer {
