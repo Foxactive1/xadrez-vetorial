@@ -1,4 +1,4 @@
-# Xadrez Vetorial 9.1
+# Xadrez Vetorial 9.6
 
 Xadrez no navegador (SVG animado) com IA alfa-beta, Chess960, livro de
 aberturas, puzzles de mate, relógio, análise local, campeonato eliminatório
@@ -48,3 +48,10 @@ e abra http://127.0.0.1:8000. Abrir o `index.html` direto do disco
 node --test tests/engine.test.mjs   # motor/IA/aberturas/puzzles
 pip install pytest && python -m pytest tests/test_server.py -q
 ```
+
+
+## Academia 9.6
+
+A aba **Aulas** apresenta uma trilha guiada com sequências de abertura e fundamentos. As brancas pertencem ao usuário e as pretas respondem automaticamente. A seta verde indica o lance esperado; o motor valida todas as sequências nos testes. O Professor Vetorial só produz comentários quando a partida termina, por meio do painel Histórico.
+
+A Academia registra localmente as aulas concluídas no navegador. Para executar o projeto, use sempre um servidor HTTP (não abra o HTML diretamente via `file://`).
