@@ -1,5 +1,6 @@
 import { ChessEngine, START_FEN, evalEng, bestAIMove, OPENINGS, PUZZLES, random960, validateFen } from './chess-core.js';
 import { createAudioSynth, getPieceSVG, createBoardRenderer } from './board-ui.js';
+import { ACADEMY_LESSONS } from './academy.js';
 
 const safeStorage = {
   read(key, fallback) {
@@ -74,6 +75,7 @@ export function initChessApp() {
     premoveSel: null,
     suppressClickUntil: 0,
     puzzle: { active: false, side: 'w', mateIn: 1, movesLeft: 1, solved: false },
+    academy: { active: false, index: 0, ply: 0, done: false, replyTimer: null },
     tournament: { rounds: [], round: 0 },
     openingIdx: 0,
     openingFilter: '',
@@ -281,6 +283,16 @@ export function initChessApp() {
       return;
     }
 
+    if (state.academy.active) {
+      const lesson = ACADEMY_LESSONS[state.academy.index];
+      const expected = lesson?.moves[state.academy.ply];
+      const actual = state.engine.moveToUci(cand);
+      if (state.academy.done || !expected || expected.color !== 'w' || expected.uci !== actual) {
+        toast('Siga a seta verde para encontrar o lance desta etapa.');
+        state.selected = null; state.legalSel = []; renderAll(); return;
+      }
+    }
+
     const prevTurn = state.engine.turn;
     state.engine.move(cand);
     state.viewPly = state.engine.history.length;
@@ -305,10 +317,98 @@ export function initChessApp() {
     }
 
     renderAll(cand);
+    if (state.academy.active) {
+      state.academy.ply++;
+      const next = ACADEMY_LESSONS[state.academy.index]?.moves[state.academy.ply];
+      const feedback = document.getElementById('academy-feedback');
+      if (next?.color === 'b') {
+        if (feedback) feedback.textContent = 'Boa! Agora observe a resposta das pretas…';
+        clearTimeout(state.academy.replyTimer);
+        state.academy.replyTimer = setTimeout(() => {
+          const reply = ACADEMY_LESSONS[state.academy.index]?.moves[state.academy.ply];
+          const entry = reply?.color === 'b' ? state.engine.moveUci(reply.uci) : null;
+          if (!entry) {
+            if (feedback) feedback.textContent = 'A sequência desta aula precisa ser revisada. Reinicie ou escolha outra aula.';
+            state.academy.done = true; renderAll(); return;
+          }
+          state.academy.ply++;
+          state.lastMove = entry.move; state.viewPly = state.engine.history.length;
+          const upcoming = ACADEMY_LESSONS[state.academy.index]?.moves[state.academy.ply];
+          if (!upcoming) finishAcademyLesson();
+          else if (feedback) feedback.textContent = upcoming.explanation || 'Sua vez: siga a seta verde.';
+          renderAll(entry.move);
+        }, 420);
+      } else if (!next) {
+        finishAcademyLesson();
+      } else if (feedback) {
+        feedback.textContent = next.explanation || 'Continue seguindo a seta verde.';
+      }
+      return;
+    }
     if (state.puzzle.active && prevTurn === state.puzzle.side) { afterPuzzleMove(); return; }
     scheduleAIMoveIfNeeded();
     tryPremove();
   }
+
+  function finishAcademyLesson() {
+    state.academy.done = true;
+    const done = safeStorage.read('xv-academy-completed-v1', []);
+    if (!done.includes(state.academy.index)) {
+      done.push(state.academy.index);
+      safeStorage.write('xv-academy-completed-v1', done);
+    }
+    const feedback = document.getElementById('academy-feedback');
+    if (feedback) feedback.textContent = 'Aula concluída! Você pode revisar os lances ou escolher a próxima aula.';
+    const progress = document.getElementById('academy-progress');
+    if (progress) progress.textContent = `${done.length} de ${ACADEMY_LESSONS.length} aulas concluídas`;
+    renderAll();
+  }
+
+  function renderAcademyList() {
+    const list = document.getElementById('academy-list');
+    if (!list) return;
+    const done = safeStorage.read('xv-academy-completed-v1', []);
+    list.innerHTML = ACADEMY_LESSONS.map((lesson, index) => {
+      const active = index === state.academy.index;
+      const checked = done.includes(index);
+      return `<button type="button" data-academy-index="${index}" class="w-full text-left p-2.5 rounded-xl border text-xs ${active ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'}"><span class="font-bold">${checked ? '✓ ' : ''}${index + 1}. ${lesson.title}</span><span class="block opacity-70 mt-1">${lesson.topic} · ${lesson.moves.length} lances</span></button>`;
+    }).join('');
+    list.querySelectorAll('[data-academy-index]').forEach(button => button.addEventListener('click', () => startAcademyLesson(Number(button.dataset.academyIndex))));
+    const progress = document.getElementById('academy-progress');
+    if (progress) progress.textContent = `${done.length} de ${ACADEMY_LESSONS.length} aulas concluídas`;
+  }
+
+  function startAcademyLesson(index = state.academy.index) {
+    const lesson = ACADEMY_LESSONS[index];
+    if (!lesson) return;
+    clearAITimer(); stopOpeningDemo();
+    clearTimeout(state.academy.replyTimer);
+    state.gameMode = 'hvh';
+    state.flipped = false;
+    state.academy = { active: true, index, ply: 0, done: false, replyTimer: null };
+    startNewLocalGame(lesson.fen);
+    state.academy.active = true;
+    state.academy.index = index;
+    state.academy.ply = 0;
+    state.academy.done = false;
+    const title = document.getElementById('academy-title');
+    const feedback = document.getElementById('academy-feedback');
+    if (title) title.textContent = lesson.title;
+    if (feedback) feedback.textContent = lesson.intro;
+    document.querySelectorAll('.side-tab').forEach(button => {
+      const active = button.dataset.side === 'academy';
+      button.classList.toggle('border-emerald-500', active);
+      button.classList.toggle('text-emerald-600', active);
+      button.classList.toggle('dark:text-emerald-400', active);
+      button.classList.toggle('border-transparent', !active);
+    });
+    ['modes','openings','puzzles','history','config','academy'].forEach(id => document.getElementById('side-' + id)?.classList.toggle('hidden', id !== 'academy'));
+    renderAcademyList();
+    renderAll();
+  }
+
+  document.getElementById('academy-start')?.addEventListener('click', () => startAcademyLesson(state.academy.index));
+  document.getElementById('academy-next')?.addEventListener('click', () => startAcademyLesson((state.academy.index + 1) % ACADEMY_LESSONS.length));
 
   function afterPuzzleMove() {
     const fb = document.getElementById('puz-feedback');
@@ -512,7 +612,13 @@ export function initChessApp() {
     renderer.renderGrid(viewEng, state);
     renderer.renderPieces(viewEng, state, animMove);
 
-    if (state.hintSq) renderer.renderArrow(state.hintSq.from, state.hintSq.to, state.flipped, state.showArrows, 'rgba(16,185,129,0.85)');
+    const academyStep = state.academy.active && !state.academy.done && state.engine.turn === 'w'
+      ? ACADEMY_LESSONS[state.academy.index]?.moves[state.academy.ply] : null;
+    if (academyStep?.color === 'w') {
+      const move = state.engine.legalMoves().find(m => state.engine.moveToUci(m) === academyStep.uci);
+      if (move) renderer.renderArrow(move.from, move.to, state.flipped, true, '#22c55e');
+      else arrowLayer.innerHTML = '';
+    } else if (state.hintSq) renderer.renderArrow(state.hintSq.from, state.hintSq.to, state.flipped, state.showArrows, 'rgba(16,185,129,0.85)');
     else if (state.lastMove) renderer.renderArrow(state.lastMove.from, state.lastMove.to, state.flipped, state.showArrows);
     else arrowLayer.innerHTML = '';
 
@@ -586,7 +692,7 @@ export function initChessApp() {
         b.classList.toggle('dark:text-emerald-400', active);
         b.classList.toggle('border-transparent', !active);
       });
-      ['modes', 'openings', 'puzzles', 'history', 'config'].forEach(id => {
+      ['modes', 'openings', 'puzzles', 'history', 'config', 'academy'].forEach(id => {
         document.getElementById('side-' + id)?.classList.toggle('hidden', id !== target);
       });
     });
@@ -614,6 +720,7 @@ export function initChessApp() {
   });
 
   function startNewLocalGame(fen = START_FEN) {
+    if (state.academy.active) { clearTimeout(state.academy.replyTimer); state.academy.active = false; }
     clearAITimer();
     stopOpeningDemo();
     state.engine = new ChessEngine(fen);
@@ -1161,7 +1268,28 @@ export function initChessApp() {
       : '<p class="py-2 opacity-70">Nenhum erro ou capivarada nesta partida. 👏</p>';
   }
 
+  function reviewWithProfessor() {
+    const status = state.engine.status();
+    const ended = Boolean(state.flagWinner || state.online.result || ['mate', 'stale', 'draw'].includes(status.state));
+    const output = document.getElementById('professor-feedback');
+    if (!ended) {
+      if (output) output.textContent = 'O Professor só comenta depois que a partida termina. Continue jogando; a análise ficará disponível no final.';
+      return;
+    }
+    renderAnalysis();
+    const snapshots = state.engine.snapshots;
+    const evaluations = snapshots.map(fen => evalEng(new ChessEngine(fen)));
+    const findings = state.engine.history.map((move, i) => {
+      const loss = i % 2 === 0 ? evaluations[i] - evaluations[i + 1] : evaluations[i + 1] - evaluations[i];
+      return { move: i + 1, san: move.san, loss };
+    }).filter(item => item.loss >= 100).sort((a, b) => b.loss - a.loss).slice(0, 3);
+    if (output) output.textContent = findings.length
+      ? 'Professor · revisão pós-partida: ' + findings.map(item => `No lance ${item.move} (${item.san}), houve uma perda aproximada de ${(item.loss / 100).toFixed(1)} peões. Revise as ameaças do adversário e procure uma alternativa que desenvolva ou proteja uma peça.`).join(' ')
+      : 'Professor · revisão pós-partida: boa consistência! A avaliação local não encontrou erros grandes. Revise ainda assim as ameaças antes de cada lance.';
+  }
+
   document.getElementById('btn-analyze')?.addEventListener('click', renderAnalysis);
+  document.getElementById('btn-professor-review')?.addEventListener('click', reviewWithProfessor);
   document.getElementById('only-errors')?.addEventListener('change', () => {
     if (!document.getElementById('analysis-panel')?.hidden) renderAnalysis();
   });
@@ -1324,6 +1452,7 @@ export function initChessApp() {
   } catch {}
 
   syncTimePreset();
+  renderAcademyList();
   renderOpeningsList();
   syncOpeningDetail();
   syncBotPreview();
