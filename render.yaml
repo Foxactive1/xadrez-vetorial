@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: xadrez-vetorial
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --worker-class gthread --workers 1 --threads 100 --bind 0.0.0.0:$PORT server:app
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ROOM_TTL_SECONDS
+        value: 7200
+      - key: DISCONNECT_GRACE_SECONDS
+        value: 60
+      - key: RATE_LIMIT_WINDOW_SECONDS
+        value: 1
+      - key: RATE_LIMIT_MAX_EVENTS
+        value: 30
+      - key: MAX_ROOMS_PER_SOCKET
+        value: 3
