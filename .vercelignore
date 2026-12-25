@@ -1,0 +1,7 @@
+# Deploy estatico da Vercel: so o front (index.html + core/).
+# O servidor online (Flask/Socket.IO) roda fora da Vercel; nao servir
+# o codigo do servidor, dependencias nem testes no site estatico.
+server.py
+requirements.txt
+tests/
+__pycache__/

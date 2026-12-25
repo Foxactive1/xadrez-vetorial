@@ -657,8 +657,27 @@ def cleanup_loop() -> None:
             pass
 
 
-def start_background_tasks() -> None:
-    threading.Thread(target=cleanup_loop, daemon=True, name="room-tick").start()
+_background_lock = threading.Lock()
+_background_thread: threading.Thread | None = None
+
+
+def start_background_tasks() -> threading.Thread:
+    """Inicia o cleanup_loop uma unica vez (idempotente).
+
+    Precisa rodar tambem quando o modulo e importado (Gunicorn/Render
+    usa ``server:app`` e nunca executa o bloco ``__main__``); sem isso
+    nao ha timeout de relogio, forfeit por desconexao, expiracao de
+    empate/revanche nem limpeza de salas em producao.
+    """
+    global _background_thread
+    with _background_lock:
+        if _background_thread is not None and _background_thread.is_alive():
+            return _background_thread
+        _background_thread = threading.Thread(
+            target=cleanup_loop, daemon=True, name="room-tick"
+        )
+        _background_thread.start()
+        return _background_thread
 
 
 # ============================================================
@@ -1041,8 +1060,15 @@ def leave_game(data: Any = None):
     return {"ok": True}
 
 
+# Inicia no import para cobrir Gunicorn/Render (server:app), nao so o
+# __main__. Testes desligam com XV_BACKGROUND_TASKS=0 (ver tests/conftest.py)
+# para a thread nao interferir nos relogios manipulados pela suite.
+if os.environ.get("XV_BACKGROUND_TASKS", "1") != "0":
+    start_background_tasks()
+
+
 if __name__ == "__main__":
     debug = os.environ.get("FLASK_DEBUG", "0") == "1"
     port = int(os.environ.get("PORT", "5000"))
-    start_background_tasks()
+    start_background_tasks()  # idempotente: nao duplica a thread do import
     socketio.run(app, host="0.0.0.0", port=port, debug=debug, allow_unsafe_werkzeug=True)

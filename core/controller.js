@@ -23,6 +23,50 @@ function fmtClock(sec) {
   return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
+// Rotulo da fase pelo numero de confrontos: 1=Final, 2=Semifinais, 4=Quartas, 8=Oitavas.
+export function tournamentRoundLabel(matches) {
+  const names = ['Final', 'Semifinais', 'Quartas de final', 'Oitavas de final', 'Primeira fase'];
+  const idx = Math.round(Math.log2(Math.max(1, matches)));
+  return names[Math.min(names.length - 1, idx)];
+}
+
+// SAN padrao (ingles) -> exibicao pt-BR. So para tela: o PGN exportado/copiado
+// continua no SAN padrao (Qa8#), compativel com outros programas.
+export function sanToPtBr(san) {
+  const map = { K: 'R', Q: 'D', R: 'T', B: 'B', N: 'C' };
+  return String(san || '')
+    .replace(/(^|[\s.])([KQRBN])(?=[a-hx0-9])/g, (m, pre, piece) => pre + map[piece])
+    .replace(/=([QRBN])/g, (m, piece) => '=' + map[piece]);
+}
+
+// Pilha de snapshots do relogio (um por lance, estado ANTES do lance),
+// para o Desfazer restaurar os tempos em vez de manter o tempo ja gasto.
+export function pushClockSnapshot(stack, clocks, started) {
+  stack.push({ clocks: { w: clocks.w, b: clocks.b }, started: Boolean(started) });
+  return stack;
+}
+export function popClockSnapshot(stack) {
+  return stack.pop() || null;
+}
+
+// Academia: quantos lances o Desfazer volta. O aluno joga de brancas;
+// desfazer so a resposta das pretas deixaria a vez com as pretas e a
+// seta apontando lance que o aluno nao pode jogar. Entao: resposta
+// pendente (vez das pretas) volta 1; par completo volta 2 (pretas+brancas).
+export function academyUndoCount(ply, turn) {
+  if (!ply || ply <= 0) return 0;
+  return turn === 'b' ? 1 : Math.min(2, ply);
+}
+
+// Mantem o progresso da aula sincronizado com o motor apos desfazer.
+export function applyAcademyUndo(academy, undone) {
+  if (undone > 0) {
+    academy.ply = Math.max(0, academy.ply - undone);
+    academy.done = false;
+  }
+  return academy;
+}
+
 function eloToLevel(elo) {
   if (elo < 700) return 1;
   if (elo < 1100) return 2;
@@ -66,6 +110,7 @@ export function initChessApp() {
     baseSeconds: 300,
     incrementSeconds: 0,
     clockStarted: false,
+    clockHistory: [],
     flagWinner: null,
     paused: false,
     avaPaused: false,
@@ -154,10 +199,22 @@ export function initChessApp() {
     state.incrementSeconds = inc;
     state.clocks = { w: base, b: base };
     state.clockStarted = false;
+    state.clockHistory = [];
     state.flagWinner = null;
     state.paused = false;
     state.recorded = false;
     updateClockUI();
+  }
+
+  function recordClockSnapshot() {
+    pushClockSnapshot(state.clockHistory, state.clocks, state.clockStarted);
+  }
+
+  function restoreClockSnapshot() {
+    const snap = popClockSnapshot(state.clockHistory);
+    if (!snap) return;
+    state.clocks = { ...snap.clocks };
+    state.clockStarted = snap.started;
   }
 
   function updateClockUI() {
@@ -218,8 +275,8 @@ export function initChessApp() {
     const rows = [];
     for (let i = 0; i < hist.length; i += 2) {
       const num = Math.floor(i / 2) + 1;
-      const wSan = hist[i]?.san || '';
-      const bSan = hist[i + 1]?.san || '';
+      const wSan = sanToPtBr(hist[i]?.san || '');
+      const bSan = sanToPtBr(hist[i + 1]?.san || '');
       const wCls = state.viewPly === i + 1 ? 'bg-emerald-500/20 text-emerald-500 font-bold' : '';
       const bCls = state.viewPly === i + 2 ? 'bg-emerald-500/20 text-emerald-500 font-bold' : '';
       rows.push(`<div class="px-1.5 py-0.5 rounded ${wCls}">${num}. ${wSan}</div><div class="px-1.5 py-0.5 rounded ${bCls}">${bSan}</div>`);
@@ -294,6 +351,7 @@ export function initChessApp() {
     }
 
     const prevTurn = state.engine.turn;
+    recordClockSnapshot();
     state.engine.move(cand);
     state.viewPly = state.engine.history.length;
     state.lastMove = cand;
@@ -326,6 +384,7 @@ export function initChessApp() {
         clearTimeout(state.academy.replyTimer);
         state.academy.replyTimer = setTimeout(() => {
           const reply = ACADEMY_LESSONS[state.academy.index]?.moves[state.academy.ply];
+          if (reply?.color === 'b') recordClockSnapshot();
           const entry = reply?.color === 'b' ? state.engine.moveUci(reply.uci) : null;
           if (!entry) {
             if (feedback) feedback.textContent = 'A sequência desta aula precisa ser revisada. Reinicie ou escolha outra aula.';
@@ -361,6 +420,30 @@ export function initChessApp() {
     if (feedback) feedback.textContent = 'Aula concluída! Você pode revisar os lances ou escolher a próxima aula.';
     const progress = document.getElementById('academy-progress');
     if (progress) progress.textContent = `${done.length} de ${ACADEMY_LESSONS.length} aulas concluídas`;
+    renderAll();
+  }
+
+  function undoAcademyMove() {
+    // Cancela a resposta pendente das pretas: sem isso o timer jogaria
+    // na posicao ja desfeita, na vez errada.
+    clearTimeout(state.academy.replyTimer);
+    state.academy.replyTimer = null;
+    const count = academyUndoCount(state.academy.ply, state.engine.turn);
+    let undone = 0;
+    while (undone < count && state.engine.undo()) {
+      restoreClockSnapshot();
+      undone++;
+    }
+    if (!undone) return;
+    applyAcademyUndo(state.academy, undone);
+    state.viewPly = state.engine.history.length;
+    state.lastMove = state.engine.history.at(-1)?.move || null;
+    state.selected = null;
+    state.legalSel = [];
+    state.flagWinner = null;
+    const feedback = document.getElementById('academy-feedback');
+    const expected = ACADEMY_LESSONS[state.academy.index]?.moves[state.academy.ply];
+    if (feedback) feedback.textContent = expected?.explanation || 'Sua vez: siga a seta verde.';
     renderAll();
   }
 
@@ -436,6 +519,7 @@ export function initChessApp() {
         : bestAIMove(state.engine, 4, { timeBudgetMs: 600 });
       state.aiBusy = false;
       if (reply) {
+        recordClockSnapshot();
         state.engine.move(reply);
         state.viewPly = state.engine.history.length;
         state.lastMove = reply;
@@ -497,7 +581,7 @@ export function initChessApp() {
       if (tool === 'erase') {
         state.engine.board[r][c] = null;
         state.engine.snapshots = [state.engine.toFen()];
-        state.engine.history = [];
+        state.engine.history = []; state.clockHistory = [];
         state.viewPly = 0;
         renderAll();
         return;
@@ -509,7 +593,7 @@ export function initChessApp() {
           state.engine.board[state.selected.r][state.selected.c] = null;
           state.selected = null; state.legalSel = [];
           state.engine.snapshots = [state.engine.toFen()];
-          state.engine.history = [];
+          state.engine.history = []; state.clockHistory = [];
           state.viewPly = 0;
           renderAll();
           return;
@@ -522,7 +606,7 @@ export function initChessApp() {
       if (tool !== 'move') {
         state.engine.board[r][c] = tool;
         state.engine.snapshots = [state.engine.toFen()];
-        state.engine.history = [];
+        state.engine.history = []; state.clockHistory = [];
         state.viewPly = 0;
         renderAll();
         return;
@@ -831,6 +915,7 @@ export function initChessApp() {
     state.baseSeconds = base;
     state.incrementSeconds = inc;
     state.clocks = { w: base, b: base };
+    state.clockHistory = [];
     if (timeDesc) timeDesc.textContent = `${Math.round(base / 60)} min por jogador, incremento de ${inc}s.`;
     updateClockUI();
   }
@@ -1041,9 +1126,8 @@ export function initChessApp() {
     if (!bracket) return;
     const t = state.tournament;
     if (!t.rounds.length) { bracket.innerHTML = ''; return; }
-    const names = ['Final', 'Semifinais', 'Quartas de final', 'Oitavas de final', 'Primeira fase'];
     bracket.innerHTML = t.rounds.map((matches, ri) => {
-      const label = matches.length === 1 ? 'Final' : names[Math.min(names.length - 1, Math.log2(matches.length) + 1)] || `Fase ${ri + 1}`;
+      const label = tournamentRoundLabel(matches.length);
       const rows = matches.map((m, mi) => {
         const btn = (name) => name
           ? `<button type="button" data-tround="${ri}" data-tmatch="${mi}" data-twinner="${name}" class="px-2 py-1 rounded-lg ${m.winner === name ? 'bg-emerald-600 text-white font-bold' : 'bg-slate-200 dark:bg-slate-800'}">${name}</button>`
@@ -1108,7 +1192,7 @@ export function initChessApp() {
     const d = document.getElementById('op-desc');
     if (t) t.textContent = o.name;
     if (e) e.textContent = o.eco;
-    if (s) s.textContent = o.san;
+    if (s) s.textContent = sanToPtBr(o.san);
     if (d) d.textContent = o.desc;
   }
 
@@ -1132,7 +1216,7 @@ export function initChessApp() {
     let step = 0;
     state.openingTimer = setInterval(() => {
       if (step >= o.uci.length) { stopOpeningDemo(); return; }
-      const entry = state.engine.moveUci(o.uci[step++]);
+      recordClockSnapshot(); const entry = state.engine.moveUci(o.uci[step++]);
       state.viewPly = state.engine.history.length;
       if (entry) { state.lastMove = entry.move; audio.play('move'); renderAll(entry.move); }
     }, 450);
@@ -1143,7 +1227,7 @@ export function initChessApp() {
     setGameMode('hvh');
     startNewLocalGame(START_FEN);
     for (const uci of o.uci) {
-      const entry = state.engine.moveUci(uci);
+      recordClockSnapshot(); const entry = state.engine.moveUci(uci);
       if (entry) state.lastMove = entry.move;
     }
     state.viewPly = state.engine.history.length;
@@ -1196,7 +1280,7 @@ export function initChessApp() {
     let solIdx = 0;
     const stepSol = () => {
       if (solIdx < sol.length) {
-        const entry = state.engine.moveUci(sol[solIdx++]);
+        recordClockSnapshot(); const entry = state.engine.moveUci(sol[solIdx++]);
         state.viewPly = state.engine.history.length;
         if (entry) { state.lastMove = entry.move; renderAll(entry.move); }
         state.aiTimer = setTimeout(stepSol, 650);
@@ -1208,6 +1292,7 @@ export function initChessApp() {
       }
       const move = bestAIMove(state.engine, 4, { timeBudgetMs: 600 });
       if (!move) return;
+      recordClockSnapshot();
       state.engine.move(move);
       state.viewPly = state.engine.history.length;
       state.lastMove = move;
@@ -1264,7 +1349,7 @@ export function initChessApp() {
     }).join('');
     const visible = onlyErrors ? rows.filter(r => r.label === 'erro' || r.label === 'capivarada') : rows;
     movesEl.innerHTML = visible.length
-      ? visible.map(r => `<div class="flex justify-between py-0.5 border-b border-slate-500/20"><span>${Math.floor(r.i / 2) + 1}${r.i % 2 ? '…' : '.'} ${r.san}</span><span>${r.label}${r.loss ? ` (−${(r.loss / 100).toFixed(2)})` : ''}</span></div>`).join('')
+      ? visible.map(r => `<div class="flex justify-between py-0.5 border-b border-slate-500/20"><span>${Math.floor(r.i / 2) + 1}${r.i % 2 ? '…' : '.'} ${sanToPtBr(r.san)}</span><span>${r.label}${r.loss ? ` (−${(r.loss / 100).toFixed(2)})` : ''}</span></div>`).join('')
       : '<p class="py-2 opacity-70">Nenhum erro ou capivarada nesta partida. 👏</p>';
   }
 
@@ -1330,7 +1415,7 @@ export function initChessApp() {
     stopOpeningDemo();
     state.openingTimer = setInterval(() => {
       if (i >= sample.length) { stopOpeningDemo(); return; }
-      const entry = state.engine.moveUci(sample[i++]);
+      recordClockSnapshot(); const entry = state.engine.moveUci(sample[i++]);
       state.viewPly = state.engine.history.length;
       if (entry) { state.lastMove = entry.move; audio.play('move'); renderAll(entry.move); }
     }, Math.max(220, state.animMs + 140));
@@ -1341,10 +1426,13 @@ export function initChessApp() {
   });
   document.getElementById('btn-undo')?.addEventListener('click', () => {
     if (state.gameMode === 'online') { toast('Desfazer indisponível em sala online.'); return; }
+    if (state.academy.active) { undoAcademyMove(); return; }
     clearAITimer();
     if (!state.engine.undo()) return;
+    restoreClockSnapshot();
     if (state.gameMode === 'hva' && state.engine.turn !== getHumanColor() && state.engine.history.length) {
       state.engine.undo();
+      restoreClockSnapshot();
     }
     state.viewPly = state.engine.history.length;
     state.lastMove = state.engine.history.at(-1)?.move || null;
