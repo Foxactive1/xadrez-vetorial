@@ -83,6 +83,17 @@ export function getPieceSVG(code, style = 'staunton') {
   return svgClassical(t, w ? '#ffffff' : '#1e293b', w ? '#1e293b' : '#f1f5f9', w ? '#e2e8f0' : '#475569', 1.8);
 }
 
+// Pontos da seta em coordenadas visuais (casa = 100 unidades): a ponta
+// para antes do centro da casa de destino para nao cobrir a peca.
+export function arrowEndpoints(fromVis, toVis, pullback = 38) {
+  const x1 = fromVis.vc * 100 + 50, y1 = fromVis.vr * 100 + 50;
+  const tx = toVis.vc * 100 + 50, ty = toVis.vr * 100 + 50;
+  const dx = tx - x1, dy = ty - y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const back = Math.min(pullback, Math.max(0, len - 20));
+  return { x1, y1, x2: tx - (dx / len) * back, y2: ty - (dy / len) * back, tx, ty };
+}
+
 export function createBoardRenderer({ stage, grid, piecesLayer, arrowLayer, fxLayer, onSquareClick }) {
   const rcVis = (r, c, flipped) => (flipped ? { vr: 7 - r, vc: 7 - c } : { vr: r, vc: c });
 
@@ -130,11 +141,12 @@ export function createBoardRenderer({ stage, grid, piecesLayer, arrowLayer, fxLa
     }
   }
 
-  function renderArrow(from, to, flipped, showArrows, color = 'rgba(245,158,11,0.82)') {
+  function renderArrow(from, to, flipped, showArrows, color = 'rgba(245,158,11,0.55)') {
     arrowLayer.innerHTML = '';
     if (!showArrows || !from || !to) return;
     const fv = rcVis(from.r, from.c, flipped), tv = rcVis(to.r, to.c, flipped);
-    arrowLayer.innerHTML = `<defs><marker id="arr" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto"><polygon points="0 0,6 3,0 6" fill="${color}"/></marker></defs><line x1="${fv.vc * 100 + 50}" y1="${fv.vr * 100 + 50}" x2="${tv.vc * 100 + 50}" y2="${tv.vr * 100 + 50}" stroke="${color}" stroke-width="14" stroke-linecap="round" marker-end="url(#arr)"/>`;
+    const { x1, y1, x2, y2 } = arrowEndpoints(fv, tv);
+    arrowLayer.innerHTML = `<defs><marker id="arr" markerWidth="3.2" markerHeight="3.2" refX="2.4" refY="1.6" orient="auto"><polygon points="0 0,3.2 1.6,0 3.2" fill="${color}" fill-opacity="0.85"/></marker></defs><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-opacity="0.85" stroke-width="10" stroke-linecap="round" marker-end="url(#arr)"/>`;
   }
 
   function burstFX(r, c, flipped, showFx) {
