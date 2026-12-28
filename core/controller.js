@@ -67,6 +67,24 @@ export function applyAcademyUndo(academy, undone) {
   return academy;
 }
 
+// Abas de estudo/navegacao: o relogio da partida pausa enquanto o
+// jogador esta nelas e retoma ao voltar para Modos/Historico.
+export const STUDY_TABS = ['openings', 'puzzles', 'config', 'academy'];
+export function clockPausedForStudy(tab) {
+  return STUDY_TABS.includes(tab);
+}
+
+// O relogio local so anda em partida de verdade: nunca em puzzle,
+// aula da Academia ou aba de estudo (antes corria e dava para perder
+// por tempo explorando o app).
+export function shouldTickClock(s) {
+  return Boolean(
+    s.clockOn && s.clockStarted && !s.paused && !s.clockAutoPaused &&
+    !s.flagWinner && s.gameMode !== 'free' &&
+    !s.puzzleActive && !s.academyActive
+  );
+}
+
 function eloToLevel(elo) {
   if (elo < 700) return 1;
   if (elo < 1100) return 2;
@@ -113,6 +131,13 @@ export function initChessApp() {
     clockHistory: [],
     flagWinner: null,
     paused: false,
+    clockAutoPaused: false,
+    activeSideTab: 'modes',
+    savedGame: null,
+    savedFromTab: null,
+    openingPly: 0,
+    openingStudy: false,
+    firstMoveHintDismissed: safeStorage.read('xv-first-move-hint-dismissed', false),
     avaPaused: false,
     recorded: false,
     pendingPromo: null,
@@ -239,13 +264,13 @@ export function initChessApp() {
     if (topEl) {
       const val = topColor === 'w' ? wClock : bClock;
       topEl.textContent = fmtClock(val);
-      topEl.classList.toggle('clock-active', !state.paused && state.engine.turn === topColor && !state.flagWinner);
+      topEl.classList.toggle('clock-active', !state.paused && !state.clockAutoPaused && !state.puzzle.active && !state.academy.active && state.engine.turn === topColor && !state.flagWinner);
       topEl.classList.toggle('clock-low', val <= 20);
     }
     if (botEl) {
       const val = botColor === 'w' ? wClock : bClock;
       botEl.textContent = fmtClock(val);
-      botEl.classList.toggle('clock-active', !state.paused && state.engine.turn === botColor && !state.flagWinner);
+      botEl.classList.toggle('clock-active', !state.paused && !state.clockAutoPaused && !state.puzzle.active && !state.academy.active && state.engine.turn === botColor && !state.flagWinner);
       botEl.classList.toggle('clock-low', val <= 20);
     }
   }
@@ -296,7 +321,7 @@ export function initChessApp() {
       : st.state === 'mate' ? (st.winner === 'w' ? '1-0' : '0-1')
       : ['stale', 'draw'].includes(st.state) ? '1/2-1/2' : '*';
     const setup = state.engine.snapshots[0] !== START_FEN ? `\n[SetUp "1"]\n[FEN "${state.engine.snapshots[0]}"]` : '';
-    return `[Event "Xadrez Vetorial 9.1"]\n[Result "${result}"]${setup}\n\n${lines.join(' ')} ${result}`.trim();
+    return `[Event "Xadrez Vetorial 9.6"]\n[Result "${result}"]${setup}\n\n${lines.join(' ')} ${result}`.trim();
   }
 
   // Fullscreen seguro
@@ -739,6 +764,10 @@ export function initChessApp() {
       }
     }
 
+    const firstMoveHint = document.getElementById('first-move-hint');
+    if (firstMoveHint) {
+      firstMoveHint.hidden = state.firstMoveHintDismissed || state.engine.history.length > 0 || state.puzzle.active || state.academy.active;
+    }
     updateClockUI();
     renderEvalBar();
     renderHistory();
@@ -747,7 +776,7 @@ export function initChessApp() {
   // Relógio local (1 Hz)
   setInterval(() => {
     if (state.gameMode === 'online') { updateClockUI(); return; }
-    if (!state.clockOn || !state.clockStarted || state.paused || state.flagWinner || state.gameMode === 'free') return;
+    if (!shouldTickClock({ ...state, puzzleActive: state.puzzle.active, academyActive: state.academy.active })) return;
     if (state.engine.status().state === 'mate') return;
     const t = state.engine.turn;
     state.clocks[t] = Math.max(0, state.clocks[t] - 0.25);
@@ -765,10 +794,75 @@ export function initChessApp() {
     }
   }, 250);
 
+  // ---------- Estudo (Puzzles/Aberturas) sem perder a partida ----------
+  // Entrar num puzzle ou navegar os lances de uma abertura troca o
+  // tabuleiro; a partida local em curso fica guardada e volta ao sair
+  // da aba. Aula da Academia e sala online nao sao interrompidas.
+  function studyBlockReason() {
+    if (state.academy.active) return 'Aula da Academia em andamento: termine ou reinicie a aula antes de estudar puzzles/aberturas.';
+    if (state.gameMode === 'online' && state.online.connected) return 'Sala online em andamento: termine ou saia da sala antes de estudar puzzles/aberturas.';
+    return null;
+  }
+
+  function saveGameForStudy(fromTab) {
+    if (state.savedGame && state.savedFromTab === fromTab) return true;
+    if (studyBlockReason()) return false;
+    state.savedGame = {
+      engine: state.engine,
+      gameMode: state.gameMode,
+      flipped: state.flipped,
+      viewPly: state.viewPly,
+      lastMove: state.lastMove,
+      hintSq: state.hintSq,
+      clocks: { ...state.clocks },
+      clockStarted: state.clockStarted,
+      clockHistory: [...state.clockHistory],
+      baseSeconds: state.baseSeconds,
+      incrementSeconds: state.incrementSeconds,
+      flagWinner: state.flagWinner,
+      paused: state.paused,
+      recorded: state.recorded
+    };
+    state.savedFromTab = fromTab;
+    return true;
+  }
+
+  function restoreSavedGame() {
+    const saved = state.savedGame;
+    if (!saved) return false;
+    state.savedGame = null;
+    state.savedFromTab = null;
+    state.openingStudy = false;
+    state.puzzle.active = false;
+    state.puzzle.solved = false;
+    state.engine = saved.engine;
+    state.flipped = saved.flipped;
+    state.viewPly = saved.viewPly;
+    state.lastMove = saved.lastMove;
+    state.hintSq = saved.hintSq;
+    state.selected = null;
+    state.legalSel = [];
+    state.premove = null;
+    state.premoveSel = null;
+    state.clocks = { ...saved.clocks };
+    state.clockStarted = saved.clockStarted;
+    state.clockHistory = [...saved.clockHistory];
+    state.baseSeconds = saved.baseSeconds;
+    state.incrementSeconds = saved.incrementSeconds;
+    state.flagWinner = saved.flagWinner;
+    state.paused = saved.paused;
+    state.recorded = saved.recorded;
+    setGameMode(saved.gameMode);
+    renderAll();
+    scheduleAIMoveIfNeeded();
+    return true;
+  }
+
   // ---------- Abas laterais ----------
   document.querySelectorAll('.side-tab').forEach(btn => {
     btn.addEventListener('click', () => {
       const target = btn.dataset.side;
+      const previous = state.activeSideTab;
       document.querySelectorAll('.side-tab').forEach(b => {
         const active = b.dataset.side === target;
         b.classList.toggle('border-emerald-500', active);
@@ -779,6 +873,23 @@ export function initChessApp() {
       ['modes', 'openings', 'puzzles', 'history', 'config', 'academy'].forEach(id => {
         document.getElementById('side-' + id)?.classList.toggle('hidden', id !== target);
       });
+      state.activeSideTab = target;
+      // Relogio pausa nas abas de estudo e retoma ao voltar ao jogo.
+      state.clockAutoPaused = clockPausedForStudy(target);
+      if (previous === 'puzzles' && target !== 'puzzles') {
+        // Sair dos puzzles devolve a partida guardada (se houver).
+        if (!restoreSavedGame()) { state.puzzle.active = false; renderAll(); }
+      } else if (previous === 'openings' && target !== 'openings' && state.savedFromTab === 'openings') {
+        restoreSavedGame();
+      }
+      if (target === 'puzzles' && previous !== 'puzzles' && !state.puzzle.active) {
+        // Abrir a aba Puzzles carrega a posicao do puzzle no tabuleiro
+        // (antes so trocava o painel e a partida seguia na tela).
+        const blocked = studyBlockReason();
+        if (blocked) toast(blocked);
+        else if (saveGameForStudy('puzzles')) loadPuzzle();
+      }
+      updateClockUI();
     });
   });
 
@@ -803,10 +914,11 @@ export function initChessApp() {
     btn.addEventListener('click', () => setGameMode(btn.dataset.mode));
   });
 
-  function startNewLocalGame(fen = START_FEN) {
+  function startNewLocalGame(fen = START_FEN, keepSavedGame = false) {
     if (state.academy.active) { clearTimeout(state.academy.replyTimer); state.academy.active = false; }
     clearAITimer();
     stopOpeningDemo();
+    if (!keepSavedGame) { state.savedGame = null; state.savedFromTab = null; state.openingStudy = false; }
     state.engine = new ChessEngine(fen);
     state.viewPly = 0;
     state.selected = null;
@@ -1179,8 +1291,12 @@ export function initChessApp() {
     }).join('');
     list.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
       state.openingIdx = Number(b.dataset.oidx);
+      state.openingPly = 0;
       syncOpeningDetail();
       renderOpeningsList();
+      // Se ja estava estudando no tabuleiro, volta a posicao inicial
+      // da abertura recem-selecionada para navegar os lances dela.
+      if (state.openingStudy) loadOpeningPosition(0);
     }));
   }
 
@@ -1190,48 +1306,89 @@ export function initChessApp() {
     const e = document.getElementById('op-eco');
     const s = document.getElementById('op-san');
     const d = document.getElementById('op-desc');
+    const ply = document.getElementById('op-ply');
     if (t) t.textContent = o.name;
     if (e) e.textContent = o.eco;
     if (s) s.textContent = sanToPtBr(o.san);
     if (d) d.textContent = o.desc;
+    if (ply) ply.textContent = `Lance ${state.openingPly} de ${o.uci.length} — use Anterior/Próximo para navegar a linha no tabuleiro.`;
+  }
+
+  // Monta a posicao da abertura selecionada apos `ply` lances.
+  function loadOpeningPosition(ply) {
+    const o = OPENINGS[state.openingIdx] || OPENINGS[0];
+    state.openingPly = Math.max(0, Math.min(o.uci.length, ply));
+    stopOpeningDemo();
+    setGameMode('hvh');
+    startNewLocalGame(START_FEN, true);
+    state.openingStudy = true;
+    for (const uci of o.uci.slice(0, state.openingPly)) {
+      recordClockSnapshot(); const entry = state.engine.moveUci(uci);
+      if (entry) state.lastMove = entry.move;
+    }
+    state.viewPly = state.engine.history.length;
+    syncOpeningDetail();
+    renderAll(state.lastMove);
+  }
+
+  // Anterior/Proximo navegam os LANCES da abertura selecionada
+  // (antes trocavam para outra abertura da lista, confundindo o estudo).
+  function stepOpening(delta) {
+    const blocked = studyBlockReason();
+    if (blocked) { toast(blocked); return; }
+    const o = OPENINGS[state.openingIdx] || OPENINGS[0];
+    const next = state.openingPly + delta;
+    if (next < 0) { toast('Você já está no início da linha.'); return; }
+    if (next > o.uci.length) { toast('Fim da linha desta abertura.'); return; }
+    if (!state.openingStudy && !saveGameForStudy('openings')) return;
+    loadOpeningPosition(next);
   }
 
   document.getElementById('opening-search')?.addEventListener('input', (e) => {
     state.openingFilter = e.target.value || '';
     renderOpeningsList();
   });
-  document.getElementById('btn-op-prev')?.addEventListener('click', () => {
-    state.openingIdx = (state.openingIdx - 1 + OPENINGS.length) % OPENINGS.length;
-    syncOpeningDetail(); renderOpeningsList();
-  });
-  document.getElementById('btn-op-next')?.addEventListener('click', () => {
-    state.openingIdx = (state.openingIdx + 1) % OPENINGS.length;
-    syncOpeningDetail(); renderOpeningsList();
-  });
+  document.getElementById('btn-op-prev')?.addEventListener('click', () => stepOpening(-1));
+  document.getElementById('btn-op-next')?.addEventListener('click', () => stepOpening(1));
   document.getElementById('btn-op-play')?.addEventListener('click', () => {
+    const blocked = studyBlockReason();
+    if (blocked) { toast(blocked); return; }
+    if (!state.openingStudy && !saveGameForStudy('openings')) return;
     stopOpeningDemo();
     const o = OPENINGS[state.openingIdx] || OPENINGS[0];
     setGameMode('hvh');
-    startNewLocalGame(START_FEN);
+    startNewLocalGame(START_FEN, true);
+    state.openingStudy = true;
+    state.openingPly = 0;
+    syncOpeningDetail();
     let step = 0;
     state.openingTimer = setInterval(() => {
       if (step >= o.uci.length) { stopOpeningDemo(); return; }
       recordClockSnapshot(); const entry = state.engine.moveUci(o.uci[step++]);
+      state.openingPly = step;
       state.viewPly = state.engine.history.length;
+      syncOpeningDetail();
       if (entry) { state.lastMove = entry.move; audio.play('move'); renderAll(entry.move); }
     }, 450);
   });
   document.getElementById('btn-op-playpos')?.addEventListener('click', () => {
+    const blocked = studyBlockReason();
+    if (blocked) { toast(blocked); return; }
     stopOpeningDemo();
     const o = OPENINGS[state.openingIdx] || OPENINGS[0];
     setGameMode('hvh');
+    // Jogar desta posicao assume a posicao como partida: nao restaura
+    // a partida guardada ao sair da aba.
     startNewLocalGame(START_FEN);
     for (const uci of o.uci) {
       recordClockSnapshot(); const entry = state.engine.moveUci(uci);
       if (entry) state.lastMove = entry.move;
     }
+    state.openingPly = o.uci.length;
     state.viewPly = state.engine.history.length;
+    syncOpeningDetail();
     renderAll();
+    toast('Posição da abertura carregada. Bom jogo!');
   });
 
   // ---------- Puzzles ----------
@@ -1239,7 +1396,7 @@ export function initChessApp() {
     const arr = PUZZLES[state.puzzleCat] || PUZZLES.m1;
     const puz = arr[state.puzzleIdx % arr.length];
     setGameMode('hvh');
-    startNewLocalGame(puz.fen);
+    startNewLocalGame(puz.fen, true);
     state.puzzle = { active: true, side: state.engine.turn, mateIn: puz.mate, movesLeft: puz.mate, solved: false, solution: puz.solution || [] };
     state.flipped = state.engine.turn === 'b';
     const title = document.getElementById('puz-title');
@@ -1248,10 +1405,25 @@ export function initChessApp() {
     if (title) title.textContent = puz.title;
     if (turn) turn.textContent = state.engine.turn === 'w' ? 'Brancas' : 'Pretas';
     if (fb) fb.textContent = `Encontre o lance para mate em ${puz.mate}!`;
+    renderAll();
+  }
+
+  // Garante puzzle carregado (e partida guardada) antes de dica/solucao:
+  // sem isso a dica caia no fallback da IA sobre a partida em curso.
+  function ensurePuzzleLoaded() {
+    if (state.puzzle.active && (state.puzzle.solution || []).length) return true;
+    const blocked = studyBlockReason();
+    if (blocked) { toast(blocked); return false; }
+    if (!state.savedGame) saveGameForStudy('puzzles');
+    loadPuzzle();
+    return true;
   }
 
   document.querySelectorAll('.pcat-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      const blocked = studyBlockReason();
+      if (blocked && !state.puzzle.active) { toast(blocked); return; }
+      if (!state.puzzle.active && !state.savedGame) saveGameForStudy('puzzles');
       state.puzzleCat = btn.dataset.pcat || 'm1';
       state.puzzleIdx = 0;
       document.querySelectorAll('.pcat-btn').forEach(b => {
@@ -1263,6 +1435,7 @@ export function initChessApp() {
     });
   });
   document.getElementById('btn-puz-hint')?.addEventListener('click', () => {
+    if (!ensurePuzzleLoaded()) return;
     const sol = state.puzzle.solution || [];
     const played = state.engine.history.map(h => state.engine.moveToUci(h.move));
     const hintUci = played.every((u, i) => sol[i] === u) ? sol[played.length] : null;
@@ -1272,6 +1445,7 @@ export function initChessApp() {
     if (move) { state.hintSq = { from: move.from, to: move.to }; renderAll(); }
   });
   document.getElementById('btn-puz-sol')?.addEventListener('click', () => {
+    if (!ensurePuzzleLoaded()) return;
     const fb = document.getElementById('puz-feedback');
     if (fb) fb.textContent = 'Reproduzindo a solução…';
     const sol = [...(state.puzzle.solution || [])];
@@ -1301,8 +1475,8 @@ export function initChessApp() {
     };
     stepSol();
   });
-  document.getElementById('btn-puz-retry')?.addEventListener('click', loadPuzzle);
-  document.getElementById('btn-puz-next')?.addEventListener('click', () => { state.puzzleIdx++; loadPuzzle(); });
+  document.getElementById('btn-puz-retry')?.addEventListener('click', () => { if (ensurePuzzleLoaded()) loadPuzzle(); });
+  document.getElementById('btn-puz-next')?.addEventListener('click', () => { if (!ensurePuzzleLoaded()) return; state.puzzleIdx++; loadPuzzle(); });
 
   // ---------- Histórico & Navegação ----------
   const setViewPly = (ply) => {
@@ -1358,7 +1532,9 @@ export function initChessApp() {
     const ended = Boolean(state.flagWinner || state.online.result || ['mate', 'stale', 'draw'].includes(status.state));
     const output = document.getElementById('professor-feedback');
     if (!ended) {
-      if (output) output.textContent = 'O Professor só comenta depois que a partida termina. Continue jogando; a análise ficará disponível no final.';
+      const msg = 'Termine a partida para analisar com o Professor. Ele não interrompe partidas em andamento; a revisão fica disponível no final.';
+      if (output) output.textContent = msg;
+      toast(msg);
       return;
     }
     renderAnalysis();
@@ -1385,7 +1561,7 @@ export function initChessApp() {
     const blob = new Blob([buildPGN()], { type: 'application/x-chess-pgn;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'xadrez-vetorial-9.1.pgn';
+    a.download = 'xadrez-vetorial-9.6.pgn';
     a.click();
     URL.revokeObjectURL(a.href);
   });
@@ -1419,6 +1595,11 @@ export function initChessApp() {
       state.viewPly = state.engine.history.length;
       if (entry) { state.lastMove = entry.move; audio.play('move'); renderAll(entry.move); }
     }, Math.max(220, state.animMs + 140));
+  });
+  document.getElementById('first-move-hint-close')?.addEventListener('click', () => {
+    state.firstMoveHintDismissed = true;
+    safeStorage.write('xv-first-move-hint-dismissed', true);
+    renderAll();
   });
   document.getElementById('btn-flip')?.addEventListener('click', () => {
     state.flipped = !state.flipped;
